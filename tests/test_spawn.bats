@@ -1286,6 +1286,154 @@ EOF
   [ "$status" -eq 0 ]
 }
 
+_setup_fake_rex() {
+  mkdir -p "$TEST_SKILL_DIR/rex bin" "$TEST_SKILL_DIR/run"
+  export AGMSG_REX_BIN="$TEST_SKILL_DIR/rex bin/rex"
+  export REX_CALL_LOG="$TEST_SKILL_DIR/rex-calls.log"
+  export REX_BLOCK=block:parent
+  unset AGMSG_TERMINAL
+  cat > "$AGMSG_REX_BIN" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --autostart=false ] || exit 9
+shift
+printf '%s\n' "$*" >> "$REX_CALL_LOG"
+case "$1/${2:-}" in
+  split/*|window/new)
+    if [ "$1" = window ]; then
+      [ "${FAKE_REX_WINDOW_EXIT:-0}" = 0 ] || exit "$FAKE_REX_WINDOW_EXIT"
+    else
+      [ "${FAKE_REX_SPLIT_EXIT:-0}" = 0 ] || exit "$FAKE_REX_SPLIT_EXIT"
+    fi
+    counter="$TEST_SKILL_DIR/run/fake-rex-next"
+    n=0; [ ! -f "$counter" ] || n="$(cat "$counter")"
+    n=$((n + 1)); printf '%s\n' "$n" > "$counter"
+    block_id="block:child-$n"
+    if [ "${FAKE_REX_RUN_BOOT:-0}" = 1 ]; then
+      while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+      [ "$#" -gt 0 ] || exit 8
+      shift
+      REX_BLOCK="$block_id" SHELL="$(type -P true)" "$@" >/dev/null || exit 7
+    fi
+    default="{\"block_ids\":[\"$block_id\"],\"window_id\":\"window:1\"}"
+    printf '%s\n' "${FAKE_REX_RESPONSE-$default}"
+    ;;
+  block/inspect) printf '{"block":{"window_id":"window:1"}}\n' ;;
+  block/rename|window/rename) ;;
+  *) exit 1 ;;
+esac
+STUB
+  chmod +x "$AGMSG_REX_BIN"
+}
+
+@test "spawn: rex split records the full child ID and passes a clean argv boot command" {
+  _setup_fake_rex
+  export PROJ="$TEST_SKILL_DIR/project with spaces"
+  mkdir -p "$PROJ"
+  run env AGMSG_PANE_SELF=block:parent bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -Fq "in rex (pane)"
+  grep -Fq -- "split -b block:parent --split=right -c $PROJ --label alice --focus=false --json -- env -u AGMSG_PANE_SELF" "$REX_CALL_LOG"
+  grep -Fq -- '-u TMUX -u TMUX_PANE -u HERDR_ENV -u HERDR_PANE_ID AGMSG_PANE_BACKEND=rex' "$REX_CALL_LOG"
+  [ "$(_spawn_recorded_id)" = rex:block:child-1 ]
+  run bash "$SCRIPTS/pane.sh" lookup myteam alice
+  [ "$status" -eq 0 ]
+  [ "$output" = $'rex\tblock:child-1\t'"$PROJ"$'\tcodex\t' ]
+}
+
+@test "spawn: rex child boot uses its injected REX_BLOCK despite parent self and terminal hints" {
+  _setup_fake_rex
+  cat > "$STUB_BIN/codex" <<'STUB'
+#!/usr/bin/env bash
+source "$SCRIPTS/lib/pane.sh"
+printf '%s\n' "$(agmsg_pane_self)" "$(agmsg_pane_backend)" "${TMUX:-unset}" "${HERDR_ENV:-unset}" > "$TEST_SKILL_DIR/child-context"
+STUB
+  chmod +x "$STUB_BIN/codex"
+  run env AGMSG_PANE_BACKEND=rex AGMSG_PANE_SELF=block:parent CMUX_SURFACE_ID=parent-surface HERDR_PANE_ID=parent-pane \
+    FAKE_REX_RUN_BOOT=1 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/child-context")" = $'block:child-1\nrex\nunset\nunset' ]
+}
+
+@test "spawn: rex split v maps to below and takes priority over terminal templates" {
+  _setup_fake_rex
+  run env AGMSG_TERMINAL="$STUB_BIN/record.sh {cmd}" bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --split v
+  [ "$status" -eq 0 ]
+  grep -Fq -- 'split -b block:parent --split=below' "$REX_CALL_LOG"
+  [ ! -e "$CAPTURE" ]
+}
+
+@test "spawn: rex window new targets the parent's session and records its child block" {
+  _setup_fake_rex
+  run bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --window
+  [ "$status" -eq 0 ]
+  grep -Fq -- "window new alice -s block:parent -c $PROJ --focus=false --json -- env -u AGMSG_PANE_SELF" "$REX_CALL_LOG"
+  [ "$(_spawn_recorded_id)" = rex:block:child-1 ]
+  refute grep -q '^split ' "$REX_CALL_LOG"
+}
+
+@test "spawn: rex window failure warns and falls back to the requested split direction" {
+  _setup_fake_rex
+  run env FAKE_REX_WINDOW_EXIT=2 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --window --split v
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -Fq 'falling back to split'
+  grep -q '^window new ' "$REX_CALL_LOG"
+  grep -Fq 'split -b block:parent --split=below' "$REX_CALL_LOG"
+  [ "$(_spawn_recorded_id)" = rex:block:child-1 ]
+}
+
+@test "spawn: rex fails closed on malformed missing empty or non-string block IDs" {
+  _setup_fake_rex
+  local body mode
+  for mode in split window; do
+    for body in 'not json {{{' '{}' '{"block_ids":[]}' '{"block_ids":[""]}' '{"block_ids":[42]}' '{"block_ids":[null]}'; do
+      local -a args=()
+      [ "$mode" != window ] || args=(--window)
+      run env FAKE_REX_RESPONSE="$body" bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait ${args[@]+"${args[@]}"}
+      [ "$status" -ne 0 ]
+      printf '%s\n' "$output" | grep -Fq 'could not read block_ids[0]'
+      [ ! -e "$TEST_SKILL_DIR/run/spawn.myteam__alice" ]
+      [ ! -e "$TEST_SKILL_DIR/run/pane.myteam.alice.json" ]
+    done
+  done
+}
+
+@test "spawn: rex split failure does not write placement or registry" {
+  _setup_fake_rex
+  run env FAKE_REX_SPLIT_EXIT=4 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  [ "$status" -ne 0 ]
+  printf '%s\n' "$output" | grep -Fq 'rex split failed'
+  [ ! -e "$TEST_SKILL_DIR/run/spawn.myteam__alice" ]
+  [ ! -e "$TEST_SKILL_DIR/run/pane.myteam.alice.json" ]
+}
+
+@test "spawn: consecutive rex spawns synchronously register distinct children" {
+  _setup_fake_rex
+  run env AGMSG_PANE_SELF=block:parent bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  run env AGMSG_PANE_SELF=block:parent bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPTS/pane.sh" lookup myteam alice
+  [ "$status" -eq 0 ]
+  [ "$output" = $'rex\tblock:child-1\t'"$PROJ"$'\tcodex\t' ]
+  run bash "$SCRIPTS/pane.sh" lookup myteam bob
+  [ "$status" -eq 0 ]
+  [ "$output" = $'rex\tblock:child-2\t'"$PROJ"$'\tcodex\t' ]
+}
+
+@test "spawn: tmux and herdr retain priority over rex" {
+  _setup_fake_rex
+  _install_fake_tmux_spawn
+  run env TMUX=fake bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -Fq 'in tmux'
+  [ ! -e "$REX_CALL_LOG" ]
+  _setup_fake_herdr
+  run bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -Fq 'in herdr'
+  [ ! -e "$REX_CALL_LOG" ]
+}
+
 # --- herdr placement ---
 
 # Helper: set up a fake herdr binary that records calls and returns canned JSON.

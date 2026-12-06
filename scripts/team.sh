@@ -35,7 +35,11 @@ member_liveness() {
   addr="$(agmsg_pane_registry_field "$line" 2)"
   socket="$(agmsg_pane_registry_field "$line" 5)"
   [ -n "$backend" ] && [ -n "$addr" ] || { echo unknown; return; }
-  command -v "$backend" >/dev/null 2>&1 || { echo unknown; return; }
+  if [ "$backend" = rex ]; then
+    agmsg_pane_rex_bin >/dev/null 2>&1 || { echo unknown; return; }
+  else
+    command -v "$backend" >/dev/null 2>&1 || { echo unknown; return; }
+  fi
   if agmsg_pane_alive "$backend" "$addr" "$socket"; then echo live; else echo stale; fi
 }
 

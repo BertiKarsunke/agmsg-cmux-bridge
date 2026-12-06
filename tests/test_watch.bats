@@ -270,6 +270,35 @@ _wait_for_file_contains() {
   [ "$status" -ne 0 ]
 }
 
+@test "watch: rex ctrl:despawn closes its own block and drops only the selected role" {
+  skip_on_windows "watcher background launch under Git Bash (#182)"
+  mkdir -p "$TEST_SKILL_DIR/rex bin"
+  export AGMSG_REX_BIN="$TEST_SKILL_DIR/rex bin/rex"
+  cat > "$AGMSG_REX_BIN" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --autostart=false ] || exit 9
+[ "$2" = block ] && [ "$3" = close ] || exit 8
+printf '%s\n' "$*" > "$TEST_SKILL_DIR/rex-close"
+STUB
+  chmod +x "$AGMSG_REX_BIN"
+  setup_live_owner "$TEST_SKILL_DIR/run" sess-rex-close
+  env -u AGMSG_PANE_SELF AGMSG_AGENT_PID= AGMSG_PANE_BACKEND=rex REX_BLOCK=block:watch-self AGMSG_PANE_RENAME=0 AGMSG_WATCH_INTERVAL=1 \
+    bash "$SCRIPTS/watch.sh" sess-rex-close "$PROJ" claude-code alice team >"$TEST_SKILL_DIR/watch-output" 2>"$TEST_SKILL_DIR/watch-error" 3>&- 4>&- &
+  local pid=$! rc=0
+  wait_for_file "$TEST_SKILL_DIR/run/ready.team__alice" || rc=1
+  if [ "$rc" -eq 0 ]; then
+    AGMSG_PANE_PUSH=0 bash "$SCRIPTS/send.sh" team bob alice ctrl:despawn >/dev/null
+    wait_for_file "$TEST_SKILL_DIR/rex-close" || rc=1
+  fi
+  _stop_watcher "$pid"
+  [ "$rc" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-close")" = '--autostart=false block close block:watch-self' ]
+  run bash "$SCRIPTS/identities.sh" "$PROJ" claude-code
+  [ "$status" -eq 0 ]
+  refute grep -q alice <<<"$output"
+  printf '%s\n' "$output" | grep -q bob
+}
+
 @test "watch: restart delivers messages that arrived while the watcher was down" {
   skip_on_windows "watcher background launch under Git Bash (#182)"
   local sid="sess-restart"

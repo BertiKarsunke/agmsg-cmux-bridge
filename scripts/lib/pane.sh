@@ -52,6 +52,19 @@ agmsg_pane_cmux_has_context() {
   [ -n "$caller" ]
 }
 
+agmsg_pane_rex_bin() {
+  if [ -n "${AGMSG_REX_BIN:-}" ]; then
+    [ -x "$AGMSG_REX_BIN" ] || return 1
+    printf '%s\n' "$AGMSG_REX_BIN"
+  elif command -v rex >/dev/null 2>&1; then
+    command -v rex
+  else
+    local bundled='/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex'
+    [ -x "$bundled" ] || return 1
+    printf '%s\n' "$bundled"
+  fi
+}
+
 agmsg_pane_backend() {
   if [ -n "${AGMSG_PANE_BACKEND+x}" ]; then
     printf '%s\n' "$AGMSG_PANE_BACKEND"
@@ -65,6 +78,11 @@ agmsg_pane_backend() {
 
   if [ "${HERDR_ENV:-}" = "1" ] && [ -n "${HERDR_PANE_ID:-}" ] && command -v herdr >/dev/null 2>&1; then
     printf 'herdr\n'
+    return 0
+  fi
+
+  if [ -n "${REX_BLOCK:-}" ] && agmsg_pane_rex_bin >/dev/null 2>&1; then
+    printf 'rex\n'
     return 0
   fi
 
@@ -100,6 +118,10 @@ agmsg_pane_self() {
     herdr)
       [ -n "${HERDR_PANE_ID:-}" ] || return 1
       printf '%s\n' "$HERDR_PANE_ID"
+      ;;
+    rex)
+      [ -n "${REX_BLOCK:-}" ] || return 1
+      printf '%s\n' "$REX_BLOCK"
       ;;
     cmux)
       # Prefer the surface UUID: it is globally unique and stable, whereas cmux
@@ -180,6 +202,15 @@ agmsg_pane_inject() {
       sleep "$delay"
       agmsg_pane_herdr "$socket" pane send-keys "$addr" enter >/dev/null
       ;;
+    rex)
+      local rex_bin
+      rex_bin="$(agmsg_pane_rex_bin)" || return 1
+      "$rex_bin" --autostart=false send -b "$addr" -- "$text" >/dev/null || return 1
+      sleep "$delay"
+      "$rex_bin" --autostart=false send-key -b "$addr" enter >/dev/null || return 1
+      sleep "$delay"
+      "$rex_bin" --autostart=false send-key -b "$addr" enter >/dev/null
+      ;;
     cmux)
       cmux send --surface "$addr" -- "$text" >/dev/null || return 1
       sleep "$delay"
@@ -234,6 +265,12 @@ agmsg_pane_alive() {
     herdr)
       command -v herdr >/dev/null 2>&1 || return 1
       agmsg_pane_herdr "$socket" pane get "$addr" >/dev/null 2>&1
+      ;;
+    rex)
+      local rex_bin
+      rex_bin="$(agmsg_pane_rex_bin)" || return 1
+      # ponytail: shortcut: block existence does not prove process liveness; use block call process last_exit if needed.
+      "$rex_bin" --autostart=false block inspect "$addr" --json >/dev/null 2>&1
       ;;
     cmux)
       command -v cmux >/dev/null 2>&1 || return 1
@@ -348,6 +385,17 @@ agmsg_pane_registry_write() {
         case "$addr" in
           *:*) agmsg_pane_herdr "$socket" workspace rename "${addr%%:*}" "$team" >/dev/null 2>&1 || true ;;
         esac
+        ;;
+      rex)
+        local rex_bin block_json window
+        if rex_bin="$(agmsg_pane_rex_bin)"; then
+          "$rex_bin" --autostart=false block rename "$addr" -- "$name" >/dev/null 2>&1 || true
+          block_json="$("$rex_bin" --autostart=false block inspect "$addr" --json 2>/dev/null)" || block_json=''
+          window="$(agmsg_pane_json_extract "$block_json" '$.block.window_id' 2>/dev/null || true)"
+          if [ -n "$window" ]; then
+            "$rex_bin" --autostart=false window rename "$window" -- "$team" >/dev/null 2>&1 || true
+          fi
+        fi
         ;;
     esac
   fi

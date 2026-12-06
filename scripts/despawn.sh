@@ -29,6 +29,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"  # actas-lock.sh requires SKILL_DIR
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib/actas-lock.sh"
+source "$SCRIPT_DIR/lib/pane.sh"
 
 die() { echo "despawn: $*" >&2; exit 1; }
 
@@ -122,6 +123,12 @@ kill_recorded_placement() {
     cmux) kill_cmux_placement "$target" ;;
     wezterm) kill_wezterm_placement "$target" ;;
     herdr) kill_herdr_placement "$target" ;;
+    rex)
+      local rex_bin
+      if ! rex_bin="$(agmsg_pane_rex_bin)" || ! "$rex_bin" --autostart=false block close "$target" >/dev/null 2>&1; then
+        echo "despawn: rex block close failed for $target" >&2
+      fi
+      ;;
     *) echo "despawn: unsupported placement backend '$backend' for '$id'; dropping registration only" >&2 ;;
   esac
   printf '%s\t%s\t%s' "$id" "$_proj" "$_type"   # echo back for the caller

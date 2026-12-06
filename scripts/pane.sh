@@ -34,7 +34,7 @@ cmd_register() {
   agmsg_pane_registry_write "$team" "$name" "$type" "$project" "$owner" || rc=$?
   if [ "$rc" -ne 0 ]; then
     # rc 3 = refused: a live session owns the registration (message already on stderr).
-    [ "$rc" -eq 3 ] || echo "agmsg pane: no active tmux/cmux pane detected; registration not written" >&2
+    [ "$rc" -eq 3 ] || echo "agmsg pane: no active tmux/cmux/wezterm/herdr/rex pane detected; registration not written" >&2
     return 1
   fi
 
@@ -157,7 +157,7 @@ cmd_doctor_header() {
   echo "self addr: $self"
 
   env_parts=""
-  local -a env_keys=(TMUX TMUX_PANE HERDR_ENV HERDR_PANE_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH CMUX_SURFACE_ID WEZTERM_PANE WEZTERM_UNIX_SOCKET KAKU_UNIX_SOCKET)
+  local -a env_keys=(TMUX TMUX_PANE HERDR_ENV HERDR_PANE_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH REX_BLOCK AGMSG_REX_BIN CMUX_SURFACE_ID WEZTERM_PANE WEZTERM_UNIX_SOCKET KAKU_UNIX_SOCKET)
   for env_key in "${env_keys[@]}"; do
     if [ -n "${!env_key+x}" ]; then
       env_parts="${env_parts:+$env_parts }$env_key=${!env_key}"
@@ -304,7 +304,7 @@ cmd_doctor() {
   fi
 
   if [ "$backend" = "none" ]; then
-    echo "verdict: no pane backend detected (supported: tmux/cmux/wezterm/herdr)"
+    echo "verdict: no pane backend detected (supported: tmux/cmux/wezterm/herdr/rex)"
   elif [ "${DOCTOR_REGISTRY_STATE:-ok}" = "missing" ]; then
     echo "verdict: no pane registered"
   elif [ -n "${DOCTOR_COLLISION:-}" ]; then

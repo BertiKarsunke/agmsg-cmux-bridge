@@ -156,6 +156,36 @@ _control_row_exists_for_alice() {
   [ ! -f "$RUN/spawn.team__alice" ]
 }
 
+@test "despawn --force: rex closes the full recorded block ID and cleans registration" {
+  mkdir -p "$TEST_SKILL_DIR/rex bin"
+  export AGMSG_REX_BIN="$TEST_SKILL_DIR/rex bin/rex"
+  cat > "$AGMSG_REX_BIN" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --autostart=false ] || exit 9
+printf '%s\n' "$*" >> "$TEST_SKILL_DIR/rex-close"
+exit "${FAKE_REX_CLOSE_EXIT:-0}"
+STUB
+  chmod +x "$AGMSG_REX_BIN"
+  local close_status
+  for close_status in 0 4; do
+    bash "$SCRIPTS/join.sh" team alice codex "$PROJ" >/dev/null
+    printf 'rex:block:full-id\t%s\tcodex\n' "$PROJ" > "$RUN/spawn.team__alice"
+    printf 'somesid\n' > "$RUN/actas.team__alice.session"
+    run env FAKE_REX_CLOSE_EXIT="$close_status" bash "$SCRIPTS/despawn.sh" team leader alice --force
+    [ "$status" -eq 0 ]
+    printf '%s\n' "$output" | grep -Fq 'status=forced'
+    if [ "$close_status" -ne 0 ]; then
+      printf '%s\n' "$output" | grep -Fq 'rex block close failed for block:full-id'
+    fi
+    grep -Fxq -- '--autostart=false block close block:full-id' "$TEST_SKILL_DIR/rex-close"
+    [ ! -e "$RUN/spawn.team__alice" ]
+    [ ! -e "$RUN/actas.team__alice.session" ]
+    run bash "$SCRIPTS/identities.sh" "$PROJ" codex
+    [ "$status" -eq 0 ]
+    refute grep -q alice <<<"$output"
+  done
+}
+
 @test "despawn --force: errors when there is no placement record" {
   bash "$SCRIPTS/join.sh" team alice claude-code "$PROJ" >/dev/null
   run bash "$SCRIPTS/despawn.sh" team leader alice --force

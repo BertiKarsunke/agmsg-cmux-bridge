@@ -11,6 +11,31 @@ teardown() {
   teardown_test_env
 }
 
+@test "team: rex uses the configured binary for live stale and unknown members" {
+  mkdir -p "$TEST_SKILL_DIR/rex bin"
+  export AGMSG_REX_BIN="$TEST_SKILL_DIR/rex bin/rex"
+  cat > "$AGMSG_REX_BIN" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = --autostart=false ] || exit 9
+[ "$2" = block ] && [ "$3" = inspect ] || exit 8
+[ "$4" = block:live ] && exit 0
+exit 3
+STUB
+  chmod +x "$AGMSG_REX_BIN"
+  bash "$SCRIPTS/join.sh" myteam live codex /tmp/proj >/dev/null
+  bash "$SCRIPTS/join.sh" myteam gone codex /tmp/proj >/dev/null
+  env REX_BLOCK=block:live AGMSG_PANE_RENAME=0 bash "$SCRIPTS/pane.sh" register myteam live codex /tmp/proj >/dev/null
+  env REX_BLOCK=block:gone AGMSG_PANE_RENAME=0 bash "$SCRIPTS/pane.sh" register myteam gone codex /tmp/proj >/dev/null
+  run env AGMSG_GC_ON_LIST=0 bash "$SCRIPTS/team.sh" myteam
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -Fq 'live (codex) — /tmp/proj [live]'
+  printf '%s\n' "$output" | grep -Fq 'gone (codex) — /tmp/proj [stale]'
+  run env AGMSG_REX_BIN="$TEST_SKILL_DIR/missing" AGMSG_GC_ON_LIST=0 bash "$SCRIPTS/team.sh" myteam
+  [ "$status" -eq 0 ]
+  refute grep -Fq '[live]' <<<"$output"
+  refute grep -Fq '[stale]' <<<"$output"
+}
+
 # Auto-detect tests must not depend on the actual runtime this suite itself
 # happens to run under (#142): when bats runs from inside a real Codex/
 # Gemini/etc session, ambient env vars and the real process tree can make

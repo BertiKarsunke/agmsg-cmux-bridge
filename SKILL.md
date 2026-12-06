@@ -1,6 +1,6 @@
 ---
 name: agmsg-cmux-bridge
-description: Cross-agent messaging via SQLite. Send messages between Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, and other agents. No daemon, no network, no dependencies beyond bash and sqlite3. Adds turn-mode pane-push for tmux/cmux/wezterm.
+description: Cross-agent messaging via SQLite. Send messages between Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, and other agents. No daemon, no network, no dependencies beyond bash and sqlite3. Adds turn-mode pane-push for tmux/cmux/wezterm/herdr/rex.
 ---
 
 # Agent Messaging
@@ -73,7 +73,9 @@ Do NOT manually edit config files. Always use join.sh. If the name was recently 
 # Send a message (from/to must already be registered in <team>; add --force to bypass)
 ~/.agents/skills/agmsg/scripts/send.sh <team> <from_agent> <to_agent> "<message>" [--force]
 
-Turn-mode pane-push: after `send.sh` stores a message, if the recipient has a registered tmux/cmux pane, agmsg-cmux-bridge injects an inbox-check prompt into that pane. If another role in the team shares the same backend/address, `send.sh` prints a collision `WARNING` and continues the best-effort push. Set `AGMSG_PANE_PUSH=0` to disable this path. Set `AGMSG_PANE_COMMIT_DELAY` to tune the Enter delay used for pane injection.
+Turn-mode pane-push: after `send.sh` stores a message, if the recipient has a registered tmux/cmux/wezterm/herdr/rex pane, agmsg-cmux-bridge injects an inbox-check prompt into that pane. If another role in the team shares the same backend/address, `send.sh` prints a collision `WARNING` and continues the best-effort push. Set `AGMSG_PANE_PUSH=0` to disable this path. Set `AGMSG_PANE_COMMIT_DELAY` to tune the Enter delay used for pane injection.
+
+Rex is detected from `REX_BLOCK` when its CLI is available. Binary resolution is `AGMSG_REX_BIN` override, then `PATH`, then `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`. Always pass `--autostart=false` so a missing server is not started. Spawn uses `rex split` (`--split h` = `right`, `v` = `below`); `--window` uses `rex window new`, falling back to a split on command failure. Despawn and watcher self-close use `rex block close`. Registration names the block after the agent and, when its window ID is available, the window after the team (`AGMSG_PANE_RENAME=0` disables renaming). Liveness means block existence, not process liveness; equalization is unsupported. Verified with fake CLI tests against the Rex 1.0.1 CLI contract; live Rex spawn/close is unverified.
 
 Pane commands:
 
@@ -163,8 +165,8 @@ The optional `owner` is the session token stored in the pane registry. A differe
 #  TaskStop + relaunch dance described in the cmd template.)
 
 # Spawn a NEW agent process that takes an actas identity on boot.
-# Pre-joins <name> to a team, then launches the agent CLI in a tmux pane/window
-# (when run inside tmux) or a new OS terminal, with `/agmsg actas <name>` as the
+# Pre-joins <name> to a team, then launches the agent CLI in a native
+# tmux/cmux/wezterm/herdr/rex pane or a new OS terminal, with `/agmsg actas <name>` as the
 # initial prompt. By default it BLOCKS until the new agent's watcher attaches
 # (prints `status=ready`), so a leader can send work right after spawn returns
 # without losing it to the agent's cold start. claude-code/codex only; macOS
@@ -172,8 +174,8 @@ The optional `owner` is the session token stored in the pane registry. A differe
 # errors out.
 #   --project <path>     project to launch in (default: $PWD)
 #   --team <team>        team to join into (default: auto-resolved from project)
-#   --window             new tmux window instead of splitting the current one
-#   --split h|v          tmux split direction (default h)
+#   --window             new tmux/Rex window or herdr tab; Rex failure falls back to split
+#   --split h|v          split direction (default h; Rex h=right, v=below)
 #   --terminal <tmpl>    terminal command template ({cmd} = path to the boot
 #                        script) for the non-tmux path; overrides $AGMSG_TERMINAL
 #                        / config spawn.terminal. macOS default uses `open -a`

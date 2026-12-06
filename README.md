@@ -6,11 +6,11 @@ Cross-agent messaging for CLI AI agents. No daemon, no network, no complexity.
 
 ## Summary
 
-agmsg-cmux-bridge is a fork of [fujibee/agmsg](https://github.com/fujibee/agmsg) that bridges CLI AI agents with tmux/cmux/WezTerm/Kaku/herdr turn-mode pane-push: Claude Code, Codex, Gemini CLI, and other agents can message each other through local SQLite without a daemon or network service.
+agmsg-cmux-bridge is a fork of [fujibee/agmsg](https://github.com/fujibee/agmsg) that bridges CLI AI agents with tmux/cmux/WezTerm/Kaku/herdr/Rex turn-mode pane-push: Claude Code, Codex, Gemini CLI, and other agents can message each other through local SQLite without a daemon or network service.
 
 ## What This Fork Adds
 
-The original agmsg stores and reads messages through local scripts and SQLite. This fork adds best-effort turn-mode pane-push: after `scripts/send.sh` stores a message, it checks whether the recipient has a registered tmux, cmux, WezTerm/Kaku, or herdr pane and injects a short prompt asking that agent to run its agmsg skill and read the inbox.
+The original agmsg stores and reads messages through local scripts and SQLite. This fork adds best-effort turn-mode pane-push: after `scripts/send.sh` stores a message, it checks whether the recipient has a registered tmux, cmux, WezTerm/Kaku, herdr, or Rex pane and injects a short prompt asking that agent to run its agmsg skill and read the inbox.
 
 Pane registrations follow the role lifecycle:
 
@@ -26,7 +26,9 @@ That lets agmsg-cmux-bridge track the live pane for a role as the role joins, sw
 
 Pane support lives in `scripts/lib/pane.sh` and `scripts/pane.sh`. The backend is detected automatically: tmux uses `$TMUX_PANE` when `$TMUX` and `tmux` are available; cmux uses `cmux identify --json` and its `caller.surface_ref` value, with `$CMUX_SURFACE_ID` as a fallback; WezTerm/Kaku uses `$WEZTERM_PANE` and the `$WEZTERM_UNIX_SOCKET` or `$KAKU_UNIX_SOCKET` socket; herdr uses `$HERDR_PANE_ID` when `$HERDR_ENV=1` (including its configured socket). Herdr supports spawn, nudge, despawn, and doctor, and was verified with herdr 0.7.0.
 
-On cmux and herdr, registration also attempts to name the workspace after the team and the cmux tab or herdr pane after the agent. Set `AGMSG_PANE_RENAME=0` to disable this best-effort rename.
+Rex is detected from `$REX_BLOCK` when its CLI is available. Set `AGMSG_REX_BIN` to override the binary; otherwise agmsg searches `PATH`, then `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`. Every call uses `--autostart=false`, so agmsg does not start a missing Rex server. Spawn uses `rex split` (`--split h` → `right`, `v` → `below`); `--window` uses `rex window new` and falls back to a split if that command fails. Despawn and watcher self-close use `rex block close`. Liveness checks block existence, not whether the process is still running; Rex split equalization is not supported. This follows the Rex 1.0.1 CLI contract and is verified with fake CLI tests; live Rex spawning and closing have not been verified.
+
+On cmux, herdr, and Rex, registration also attempts to name the workspace/window after the team and the cmux tab, herdr pane, or Rex block after the agent. The Rex window is renamed only when the block's window ID is available. Set `AGMSG_PANE_RENAME=0` to disable this best-effort rename.
 
 After a successful cmux split spawn, agmsg makes a best-effort attempt to equalize the workspace's pane sizes when `CMUX_WORKSPACE_ID` is available. Set `AGMSG_CMUX_EQUALIZE=0` to disable this; unsupported or failed equalization only prints a warning.
 
@@ -141,7 +143,7 @@ Where `actas` switches *this* session to a different role, `spawn` brings up a *
 /agmsg spawn codex reviewer --boot-prompt "review the diff on this branch"  # joins AND starts the task
 ```
 
-`spawn <type> <name>` pre-joins `<name>`, then launches the target CLI with the actas slash command (`/<your-command> actas <name>`, matching your install command name) as its initial prompt. It opens a native pane in **tmux**, **cmux**, **WezTerm/Kaku**, or **herdr** when available; otherwise it opens a new **OS terminal** window. In tmux, `--window` opens a new window, and `--split h|v` controls the split direction.
+`spawn <type> <name>` pre-joins `<name>`, then launches the target CLI with the actas slash command (`/<your-command> actas <name>`, matching your install command name) as its initial prompt. It opens a native pane in **tmux**, **cmux**, **WezTerm/Kaku**, **herdr**, or **Rex** when available; otherwise it opens a new **OS terminal** window. In tmux and Rex, `--window` opens a new window, and `--split h|v` controls the split direction (Rex: `h` → `right`, `v` → `below`).
 
 After a cmux split, `respawn-pane` is attempted up to 25 times at 0.2-second intervals; final failure closes the created surface. Spawned Codex agents automatically receive `--no-daemon` when their CLI supports it and the delivery mode is known and is not `monitor`.
 
@@ -394,7 +396,7 @@ Command summary:
 - `send.sh`: stores a message in SQLite and nudges the recipient's registered pane when pane-push is enabled and the pane is alive; warns but continues when two roles share one pane address.
 - `inbox.sh`: reads new messages for an agent and marks them as read.
 - `history.sh`: prints message history for a team.
-- `pane.sh register`: records the current tmux/cmux/WezTerm/Kaku/herdr pane for a role; a different or ownerless writer cannot replace a live-owned registration.
+- `pane.sh register`: records the current tmux/cmux/WezTerm/Kaku/herdr/Rex pane for a role; a different or ownerless writer cannot replace a live-owned registration.
 - `pane.sh status`: lists registrations for teams related to the current project, or one registration when team and name are supplied; `--all` lists all registrations.
 - `pane.sh doctor`: diagnoses the backend and registrations with the same project, pair, or `--all` scope.
 - `pane.sh lookup`: prints the registered backend, address, project, and type in a machine-readable form.
@@ -424,7 +426,8 @@ Auto-detects installed skill directories and cleans up: skill files, slash comma
 | `AGMSG_TEAM_LEADER` | `planner` | Agent name that receives best-effort `[JOIN]` notices for new members; rejoining or a missing leader sends no notice. |
 | `AGMSG_ANNOUNCE_JOIN` | `1` | Set to `0` to disable join announcement notices. |
 | `AGMSG_PANE_PUSH` | `1` | Set to `0` to disable send-time pane injection while keeping normal SQLite messaging. |
-| `AGMSG_PANE_RENAME` | `1` | Set to `0` to disable best-effort workspace and tab/pane renaming on cmux and herdr registration. |
+| `AGMSG_PANE_RENAME` | `1` | Set to `0` to disable best-effort workspace/window and tab/pane/block renaming on cmux, herdr, and Rex registration. |
+| `AGMSG_REX_BIN` | (unset) | Rex CLI executable path; overrides lookup on `PATH` and the macOS app bundle fallback. |
 | `AGMSG_PANE_TEST_TIMEOUT` | `15` | Default wait in seconds for `pane.sh test`; overridden by `--timeout`. |
 | `AGMSG_PANE_COMMIT_DELAY` | `0.4` | Delay, in seconds, between injected text and the two Enter key sends used to commit the prompt. |
 | `AGMSG_LEAVE_ON_EXIT` | `0` | Set to `1` to clear this project/type's registration when the session ends (SessionEnd hook). Off by default — registrations normally survive restarts so an agent rejoins as the same role. Only fires on a graceful exit (a hard kill/crash skips the hook); no-ops when the project/type has more than one identity. Export it in your shell profile so the hook process inherits it. |

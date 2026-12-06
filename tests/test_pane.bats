@@ -48,6 +48,157 @@ _install_fake_herdr() {
   export PATH="$TEST_SKILL_DIR/bin:$PATH"
 }
 
+_install_fake_rex() {
+  mkdir -p "$TEST_SKILL_DIR/rex bin"
+  export AGMSG_REX_BIN="$TEST_SKILL_DIR/rex bin/rex"
+  cat > "$AGMSG_REX_BIN" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = --autostart=false ] || exit 9
+shift
+printf '%s\n' "$*" >> "$TEST_SKILL_DIR/rex-calls"
+[ "${FAKE_REX_EXIT:-0}" = 0 ] || exit "$FAKE_REX_EXIT"
+if [ "$1" = block ] && [ "$2" = inspect ]; then
+  [ "$3" != block:missing ] || exit 3
+  printf '{"block":{"window_id":"%s"}}\n' "${FAKE_REX_WINDOW-window:1}"
+fi
+if [ "$1" = send ]; then
+  [ "$#" = 5 ] && [ "$4" = -- ] || exit 8
+fi
+EOF
+  chmod +x "$AGMSG_REX_BIN"
+}
+
+@test "pane: rex resolves explicit binary before PATH and detects full block ID" {
+  _install_fake_rex
+  mkdir -p "$TEST_SKILL_DIR/bin"
+  ln -s "$AGMSG_REX_BIN" "$TEST_SKILL_DIR/bin/rex"
+  export PATH="$TEST_SKILL_DIR/bin:$PATH"
+  run env REX_BLOCK=block:full-id bash -c '
+    source "$1/lib/pane.sh"
+    agmsg_pane_rex_bin
+    agmsg_pane_backend
+    agmsg_pane_self
+  ' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$AGMSG_REX_BIN"$'\nrex\nblock:full-id' ]
+
+  run env -u AGMSG_REX_BIN REX_BLOCK=block:full-id bash -c '
+    source "$1/lib/pane.sh"; agmsg_pane_rex_bin; agmsg_pane_backend
+  ' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$TEST_SKILL_DIR/bin/rex"$'\nrex' ]
+}
+
+@test "pane: rex needs a block and executable and honors backend and self overrides" {
+  _install_fake_rex
+  run bash -c 'source "$1/lib/pane.sh"; agmsg_pane_backend' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" != rex ]
+
+  run env REX_BLOCK=block:1 AGMSG_REX_BIN="$TEST_SKILL_DIR/missing" bash -c '
+    source "$1/lib/pane.sh"; agmsg_pane_backend
+  ' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" != rex ]
+
+  run env AGMSG_PANE_BACKEND=rex AGMSG_PANE_SELF=block:override bash -c '
+    source "$1/lib/pane.sh"; agmsg_pane_backend; agmsg_pane_self
+  ' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'rex\nblock:override' ]
+
+  run env REX_BLOCK=block:1 AGMSG_PANE_BACKEND=none bash -c '
+    source "$1/lib/pane.sh"; agmsg_pane_backend
+  ' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" = none ]
+
+  run bash -c 'source "$1/lib/pane.sh"; agmsg_pane_self rex' _ "$SCRIPTS"
+  [ "$status" -ne 0 ]
+}
+
+@test "pane: backend priority remains tmux then herdr then rex then cmux" {
+  _install_fake_rex
+  _install_fake_tmux
+  _install_fake_herdr
+  _install_fake_cmux_labels
+  run env TMUX=session HERDR_ENV=1 HERDR_PANE_ID=w1:p1 REX_BLOCK=block:1 CMUX_SURFACE_ID=surface:1 \
+    bash -c 'source "$1/lib/pane.sh"; agmsg_pane_backend' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" = tmux ]
+  run env HERDR_ENV=1 HERDR_PANE_ID=w1:p1 REX_BLOCK=block:1 CMUX_SURFACE_ID=surface:1 \
+    bash -c 'source "$1/lib/pane.sh"; agmsg_pane_backend' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" = herdr ]
+  run env REX_BLOCK=block:1 CMUX_SURFACE_ID=surface:1 \
+    bash -c 'source "$1/lib/pane.sh"; agmsg_pane_backend' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  [ "$output" = rex ]
+}
+
+@test "pane: rex inject sends literal text then two Enter presses and propagates failure" {
+  _install_fake_rex
+  run env AGMSG_PANE_COMMIT_DELAY=0 bash -c '
+    source "$1/lib/pane.sh"; agmsg_pane_inject rex block:1 "$2"
+  ' _ "$SCRIPTS" '-literal $(do not execute); `unchanged`'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'send -b block:1 -- -literal $(do not execute); `unchanged`\nsend-key -b block:1 enter\nsend-key -b block:1 enter' ]
+
+  rm "$TEST_SKILL_DIR/rex-calls"
+  run env FAKE_REX_EXIT=4 AGMSG_PANE_COMMIT_DELAY=0 bash -c '
+    source "$1/lib/pane.sh"; agmsg_pane_inject rex block:1 text
+  ' _ "$SCRIPTS"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = 'send -b block:1 -- text' ]
+}
+
+@test "pane: rex alive accepts inspect success and rejects absent blocks and connection failure" {
+  _install_fake_rex
+  run bash -c 'source "$1/lib/pane.sh"; agmsg_pane_alive rex block:1' _ "$SCRIPTS"
+  [ "$status" -eq 0 ]
+  run bash -c 'source "$1/lib/pane.sh"; agmsg_pane_alive rex block:missing' _ "$SCRIPTS"
+  [ "$status" -eq 3 ]
+  run env FAKE_REX_EXIT=4 bash -c 'source "$1/lib/pane.sh"; agmsg_pane_alive rex block:1' _ "$SCRIPTS"
+  [ "$status" -eq 4 ]
+}
+
+@test "pane: rex registration labels the target block and its window and round-trips" {
+  _install_fake_rex
+  run env REX_BLOCK=block:1 bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json\nwindow rename window:1 -- opus48' ]
+  run bash "$SCRIPTS/pane.sh" lookup opus48 executor
+  [ "$status" -eq 0 ]
+  [ "$output" = $'rex\tblock:1\t/tmp/x\tcodex\t' ]
+
+  rm "$TEST_SKILL_DIR/rex-calls"
+  run env REX_BLOCK=block:1 FAKE_REX_WINDOW= bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json' ]
+}
+
+@test "pane: rex labels are optional and failures do not prevent registration" {
+  _install_fake_rex
+  run env REX_BLOCK=block:1 AGMSG_PANE_RENAME=0 bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_SKILL_DIR/rex-calls" ]
+  run env REX_BLOCK=block:1 FAKE_REX_EXIT=4 bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json' ]
+}
+
+@test "pane: rex doctor reports binary and block hints and registry liveness" {
+  _install_fake_rex
+  env REX_BLOCK=block:1 bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x >/dev/null
+  run env REX_BLOCK=block:1 bash "$SCRIPTS/pane.sh" doctor opus48 executor
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -q -F -- 'detected backend: rex'
+  printf '%s\n' "$output" | grep -q -F -- 'self addr: block:1'
+  printf '%s\n' "$output" | grep -q -F -- "env hints: REX_BLOCK=block:1 AGMSG_REX_BIN=$AGMSG_REX_BIN"
+  printf '%s\n' "$output" | grep -q -F -- 'registry opus48/executor alive: alive'
+  printf '%s\n' "$output" | grep -q -F -- 'verdict: ok'
+}
+
 _install_fake_cmux_labels() {
   mkdir -p "$TEST_SKILL_DIR/bin"
   cat > "$TEST_SKILL_DIR/bin/cmux" <<'EOF'

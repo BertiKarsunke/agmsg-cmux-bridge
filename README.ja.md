@@ -72,7 +72,9 @@ agmsgは薄いトランスポートだ。各エージェントは（配信モー
 
 ストアはWALモードのSQLiteなので、複数のリーダーと単一のライターが競合なく共存できる。履歴は永続化される — メッセージはセッション終了後もDBに残り、`history.sh` は古いルームを新しいエージェントに再生できる。
 
-Pane-pushはtmux、cmux、WezTerm/Kaku、herdrに対応する。herdrは`$HERDR_ENV=1`と`$HERDR_PANE_ID`で検出され、spawn、nudge、despawn、doctorをサポートし、herdr 0.7.0で検証済みだ。
+Pane-pushはtmux、cmux、WezTerm/Kaku、herdr、Rexに対応する。herdrは`$HERDR_ENV=1`と`$HERDR_PANE_ID`で検出され、spawn、nudge、despawn、doctorをサポートし、herdr 0.7.0で検証済みだ。
+
+RexはCLIが利用可能な場合に`$REX_BLOCK`で検出する。実行ファイルは`AGMSG_REX_BIN`で上書きでき、未指定なら`PATH`、`/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`の順で探す。すべての呼び出しに`--autostart=false`を付けるため、Rexサーバーは自動起動しない。spawnは`rex split`を使い、`--split h`は`right`、`v`は`below`に対応する。`--window`は`rex window new`を使い、コマンドが失敗した場合は分割に切り替える。despawnとwatcherの自己終了には`rex block close`を使う。登録時にはblockをエージェント名に、window IDが取得できればwindowをチーム名に変更する（`AGMSG_PANE_RENAME=0`で無効化）。生存確認はプロセスの稼働ではなくblockの存在に基づき、Rexの分割サイズ均等化（equalize）は未対応だ。Rex 1.0.1のCLI仕様に基づくfake CLIテストで検証しており、実際のRexでのspawn・closeは未検証だ。
 
 ## インストール
 
@@ -192,7 +194,7 @@ $agmsg              # Codex, Gemini CLI, Antigravity
 /agmsg spawn codex reviewer --boot-prompt "review the diff on this branch"  # 参加とタスク開始を同時に
 ```
 
-`spawn <type> <name>` は事前に `<name>` を参加させ、actasのスラッシュコマンド（`/<your-command> actas <name>`、インストールしたコマンド名に合わせる）を初期プロンプトとして対象のCLIを起動する。現在のセッションが**tmux**内であれば新しいペイン（`--window` で新しいウィンドウ、`--split h|v` で分割方向）を開き、そうでなければ新しい**OSターミナル**ウィンドウを開く。
+`spawn <type> <name>` は事前に `<name>` を参加させ、actasのスラッシュコマンド（`/<your-command> actas <name>`、インストールしたコマンド名に合わせる）を初期プロンプトとして対象のCLIを起動する。**tmux**、**cmux**、**WezTerm/Kaku**、**herdr**、**Rex**が利用可能ならネイティブのペインを開き、そうでなければ新しい**OSターミナル**ウィンドウを開く。tmuxとRexでは`--window`で新しいウィンドウ、`--split h|v`で分割方向を選べる（Rexでは`h` → `right`、`v` → `below`）。
 
 `--boot-prompt <text>` を渡すと、新しいエージェントに初期タスクを渡せる — ブートプロンプトはactasのスラッシュコマンドに続けて（改行区切りで）指定したテキストになるので、エージェントは同じ最初のターンでアイデンティティを主張し**かつ**タスクに着手する。Monitorを持たず、アイドルになった後の `send` メッセージに気づくことが決してない**codex**ピアに対してワンショットのゴールを渡す唯一の方法がこれだ。
 

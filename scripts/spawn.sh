@@ -836,8 +836,32 @@ launch_in_herdr() {
   record_spawn_pane_registry herdr "$new_id" "$socket"
 }
 
+launch_in_rex() {
+  local rex_bin from resp new_id direction
+  rex_bin="$(agmsg_pane_rex_bin)" || die "rex backend detected but the rex binary could not be found"
+  from="$(agmsg_pane_self rex 2>/dev/null)" || die "rex backend detected but no current block could be identified"
+  # Rex supplies the child's REX_BLOCK; inherited routing hints must not select the parent on a later spawn.
+  local -a rex_boot=(env -u AGMSG_PANE_SELF -u TMUX -u TMUX_PANE -u HERDR_ENV -u HERDR_PANE_ID AGMSG_PANE_BACKEND=rex "$BOOT")
+  if [ "$TMUX_TARGET" = "window" ]; then
+    if ! resp="$("$rex_bin" --autostart=false window new "$NAME" -s "$from" -c "$PROJECT" --focus=false --json -- "${rex_boot[@]}" 2>&1)"; then
+      echo "spawn: rex window new failed; falling back to split: $resp" >&2
+      TMUX_TARGET="pane"
+      launch_in_rex
+      return $?
+    fi
+  else
+    direction="right"; [ "$SPLIT" = "v" ] && direction="below"
+    resp="$("$rex_bin" --autostart=false split -b "$from" --split="$direction" -c "$PROJECT" --label "$NAME" --focus=false --json -- "${rex_boot[@]}" 2>&1)" \
+      || die "rex split failed: $resp"
+  fi
+  new_id="$(herdr_json_str "$resp" '$.block_ids[0]')"
+  [ -n "$new_id" ] || die "rex creation: could not read block_ids[0] from response: $resp"
+  record_spawn_placement "rex:$new_id"
+  record_spawn_pane_registry rex "$new_id"
+}
+
 place_and_launch() {
-  # Priority: $TMUX (tmux-inside-herdr backward compat) → herdr → OS terminal.
+  # Priority: $TMUX (tmux-inside-herdr backward compat) → herdr → rex → OS terminal.
   if [ -n "${TMUX:-}" ]; then
     launch_in_tmux
     echo "spawned ${AGENT_TYPE} '${NAME}' in tmux (${TMUX_TARGET})"
@@ -850,15 +874,21 @@ place_and_launch() {
     return 0
   fi
 
-  # Non-tmux/herdr: open an OS terminal. A {cmd} template wins outright on any OS.
+  local pane_backend
+  pane_backend="$(agmsg_pane_backend 2>/dev/null || printf 'none')"
+  if [ "$pane_backend" = rex ]; then
+    launch_in_rex
+    echo "spawned ${AGENT_TYPE} '${NAME}' in rex (${TMUX_TARGET})"
+    return 0
+  fi
+
+  # Outside tmux/herdr/rex, a {cmd} template wins outright on any OS.
   if [ -n "$TERMINAL_TMPL" ] && is_terminal_template "$TERMINAL_TMPL"; then
     launch_with_template
     echo "spawned ${AGENT_TYPE} '${NAME}' via custom terminal template"
     return 0
   fi
 
-  local pane_backend
-  pane_backend="$(agmsg_pane_backend 2>/dev/null || printf 'none')"
   case "$pane_backend" in
     cmux)
       launch_in_cmux

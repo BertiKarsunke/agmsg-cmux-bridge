@@ -535,6 +535,13 @@ agmsg_watch_self_close() {
         herdr pane close "$target" >/dev/null 2>&1
       fi
       ;;
+    rex)
+      local rex_bin
+      target="$(agmsg_pane_self rex 2>/dev/null || true)"
+      [ -n "$target" ] || return 1
+      rex_bin="$(agmsg_pane_rex_bin)" || return 1
+      "$rex_bin" --autostart=false block close "$target" >/dev/null 2>&1
+      ;;
     cmux)
       target="$(agmsg_pane_self cmux 2>/dev/null || true)"
       [ -n "$target" ] && command -v cmux >/dev/null 2>&1 || return 1
