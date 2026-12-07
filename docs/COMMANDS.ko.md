@@ -37,7 +37,7 @@
 
 pane-push가 켜져 있으면(`AGMSG_PANE_PUSH=1`, 기본값) 메시지를 보낼 때 수신자의 tmux/cmux/wezterm/herdr/Rex pane을 깨워 즉시 읽게 한다. Herdr는 `$HERDR_ENV=1`과 `$HERDR_PANE_ID`로 감지되며 spawn/nudge/despawn/doctor를 지원하고 herdr 0.7.0에서 검증했다. 그러려면 수신자가 자기 pane을 등록해 둬야 한다(`join`/`actas`가 자동 등록, Codex는 매 턴 자동 갱신).
 
-Rex는 CLI가 사용 가능할 때 `$REX_BLOCK`으로 감지한다. 실행 파일은 `AGMSG_REX_BIN`이 우선이며, 미지정 시 `PATH`, `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex` 순으로 찾는다. 모든 호출에 `--autostart=false`를 사용해 서버를 자동 기동하지 않는다. spawn은 기본적으로 `rex window new`로 역할명을 라벨로 한 새 탭을 연다. `--split h|v`를 명시하면 `rex split`을 쓰며 `h`는 `right`, `v`는 `below`에 대응한다. `--window`를 함께 지정하면 새 탭이 우선이고, window 생성 명령 실패 시 split으로 전환한다. despawn과 watcher의 자기 pane 종료는 `rex block close`를 쓴다. 등록 시 block은 역할명으로, session은 팀 이름으로 지정한다. window(UI 탭)는 목록 조회가 성공하고 자기 block 하나만 있을 때만 역할명으로 지정한다. 공유 window이거나 조회·판정 실패 시 탭 이름을 유지하고, `AGMSG_PANE_RENAME=0`이면 모든 이름 지정을 생략한다. 생존 확인은 프로세스 실행 여부가 아닌 block 존재 기준이고 equalize는 지원하지 않는다. Rex 1.0.1 CLI 계약 기준으로 fake CLI 테스트를 통해 검증했으며 실제 Rex spawn·close는 검증하지 않았다.
+Rex는 CLI가 사용 가능할 때 `$REX_BLOCK`으로 감지한다. 실행 파일은 `AGMSG_REX_BIN`이 우선이며, 미지정 시 `PATH`, `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex` 순으로 찾는다. 모든 호출에 `--autostart=false`를 사용해 서버를 자동 기동하지 않는다. spawn은 기본적으로 `rex split`으로 분할하며 `--split h`는 `right`, `v`는 `below`에 대응한다. `--window`를 명시할 때만 `rex window new`로 역할명을 라벨로 한 새 탭을 연다. 두 옵션을 함께 지정하면 새 탭이 우선이고, window 생성 명령 실패 시 지정 방향(기본 `right`)의 split으로 전환한다. despawn과 watcher의 자기 pane 종료는 `rex block close`를 쓴다. 등록 시 block은 역할명으로, session은 팀 이름으로 지정한다. window(UI 탭)는 목록 조회가 성공하고 자기 block 하나만 있을 때만 역할명으로 지정한다. 공유 window이거나 조회·판정 실패 시 탭 이름을 유지하고, `AGMSG_PANE_RENAME=0`이면 모든 이름 지정을 생략한다. 생존 확인은 프로세스 실행 여부가 아닌 block 존재 기준이고 equalize는 지원하지 않는다. Rex 1.0.1 CLI 계약 기준으로 fake CLI 테스트를 통해 검증했으며 실제 Rex spawn·close는 검증하지 않았다.
 
 Codex(`$agmsg pane …`) 또는 셸(`pane.sh …`)에서:
 
@@ -73,8 +73,8 @@ Codex(`$agmsg pane …`) 또는 셸(`pane.sh …`)에서:
 spawn <agent-type> <name> [옵션]
   --project <path>        띄울 프로젝트 (기본: 현재 디렉터리)
   --team <team>           <name>을 합류시킬 팀 (기본: 프로젝트 등록에서 자동 결정)
-  --window                tmux/Rex 새 window 또는 herdr 새 tab (Rex 기본값; 실패 시 split)
-  --split h|v             분할 방향 (h=좌우[기본], v=상하; Rex 명시 시 right/below, --window 우선)
+  --window                tmux/Rex 새 window 또는 herdr 새 tab (Rex 명시 시에만 새 탭; 실패 시 split)
+  --split h|v             분할 방향 (h=좌우[기본], v=상하; Rex 기본 분할, right/below, --window 우선)
   --terminal <tmpl>       비-tmux 경로의 터미널 명령 템플릿 ({cmd} 치환)
   --no-wait               watcher attach를 기다리지 않고 fire-and-forget
   --ready-timeout <secs>  ready 대기 한도 (기본 90초)

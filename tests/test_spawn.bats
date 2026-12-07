@@ -1326,11 +1326,11 @@ STUB
   chmod +x "$AGMSG_REX_BIN"
 }
 
-@test "spawn: rex split records the full child ID and passes a clean argv boot command" {
+@test "spawn: rex defaults to a right split and records the child with a clean argv boot command" {
   _setup_fake_rex
   export PROJ="$TEST_SKILL_DIR/project with spaces"
   mkdir -p "$PROJ"
-  run env AGMSG_PANE_SELF=block:parent bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --split h
+  run env AGMSG_PANE_SELF=block:parent bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -Fq "in rex (pane)"
   grep -Fq -- "split -b block:parent --split=right -c $PROJ --label alice --focus=false --json -- env -u AGMSG_PANE_SELF" "$REX_CALL_LOG"
@@ -1363,9 +1363,9 @@ STUB
   [ ! -e "$CAPTURE" ]
 }
 
-@test "spawn: rex defaults to a role-labelled window in the parent's session" {
+@test "spawn: rex explicit window opens a role-labelled tab in the parent's session" {
   _setup_fake_rex
-  run env AGMSG_TERMINAL="$STUB_BIN/record.sh {cmd}" bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  run env AGMSG_TERMINAL="$STUB_BIN/record.sh {cmd}" bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --window
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -Fq 'in rex (window)'
   grep -Fq -- "window new alice -s block:parent -c $PROJ --focus=false --json -- env -u AGMSG_PANE_SELF" "$REX_CALL_LOG"
@@ -1374,9 +1374,9 @@ STUB
   [ ! -e "$CAPTURE" ]
 }
 
-@test "spawn: rex default window failure warns and falls back to a right split" {
+@test "spawn: rex explicit window failure warns and falls back to a right split" {
   _setup_fake_rex
-  run env FAKE_REX_WINDOW_EXIT=2 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  run env FAKE_REX_WINDOW_EXIT=2 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --window
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -Fq 'falling back to split'
   grep -q '^window new alice ' "$REX_CALL_LOG"
@@ -1400,7 +1400,7 @@ STUB
   for mode in split window; do
     for body in 'not json {{{' '{}' '{"block_ids":[]}' '{"block_ids":[""]}' '{"block_ids":[42]}' '{"block_ids":[null]}'; do
       local -a args=()
-      [ "$mode" != split ] || args=(--split h)
+      [ "$mode" != window ] || args=(--window)
       run env FAKE_REX_RESPONSE="$body" bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait ${args[@]+"${args[@]}"}
       [ "$status" -ne 0 ]
       printf '%s\n' "$output" | grep -Fq 'could not read block_ids[0]'
@@ -1431,7 +1431,7 @@ STUB
   run bash "$SCRIPTS/pane.sh" lookup myteam bob
   [ "$status" -eq 0 ]
   [ "$output" = $'rex\tblock:child-2\t'"$PROJ"$'\tcodex\t' ]
-  [ "$(grep -c '^window new ' "$REX_CALL_LOG")" = 2 ]
+  [ "$(grep -c '^split ' "$REX_CALL_LOG")" = 2 ]
 }
 
 @test "spawn: tmux and herdr retain priority over rex" {
