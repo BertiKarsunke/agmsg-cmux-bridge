@@ -26,9 +26,9 @@ That lets agmsg-cmux-bridge track the live pane for a role as the role joins, sw
 
 Pane support lives in `scripts/lib/pane.sh` and `scripts/pane.sh`. The backend is detected automatically: tmux uses `$TMUX_PANE` when `$TMUX` and `tmux` are available; cmux uses `cmux identify --json` and its `caller.surface_ref` value, with `$CMUX_SURFACE_ID` as a fallback; WezTerm/Kaku uses `$WEZTERM_PANE` and the `$WEZTERM_UNIX_SOCKET` or `$KAKU_UNIX_SOCKET` socket; herdr uses `$HERDR_PANE_ID` when `$HERDR_ENV=1` (including its configured socket). Herdr supports spawn, nudge, despawn, and doctor, and was verified with herdr 0.7.0.
 
-Rex is detected from `$REX_BLOCK` when its CLI is available. Set `AGMSG_REX_BIN` to override the binary; otherwise agmsg searches `PATH`, then `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`. Every call uses `--autostart=false`, so agmsg does not start a missing Rex server. Spawn uses `rex split` (`--split h` → `right`, `v` → `below`); `--window` uses `rex window new` and falls back to a split if that command fails. Despawn and watcher self-close use `rex block close`. Liveness checks block existence, not whether the process is still running; Rex split equalization is not supported. This follows the Rex 1.0.1 CLI contract and is verified with fake CLI tests; live Rex spawning and closing have not been verified.
+Rex is detected from `$REX_BLOCK` when its CLI is available. Set `AGMSG_REX_BIN` to override the binary; otherwise agmsg searches `PATH`, then `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`. Every call uses `--autostart=false`, so agmsg does not start a missing Rex server. Spawn opens a new tab labelled with the role via `rex window new` by default. An explicit `--split h|v` selects `rex split` (`h` → `right`, `v` → `below`); an explicit `--window` takes precedence when both options are given. Failed window creation falls back to a split. Despawn and watcher self-close use `rex block close`. Liveness checks block existence, not whether the process is still running; Rex split equalization is not supported. This follows the Rex 1.0.1 CLI contract and is verified with fake CLI tests; live Rex spawning and closing have not been verified.
 
-On cmux, herdr, and Rex, registration also attempts to name the workspace/window after the team and the cmux tab, herdr pane, or Rex block after the agent. The Rex window is renamed only when the block's window ID is available. Set `AGMSG_PANE_RENAME=0` to disable this best-effort rename.
+On cmux and herdr, registration also attempts to name the workspace after the team and the tab/pane after the agent. On Rex, the session takes the team name and the block takes the agent name. A Rex window (UI tab) takes the agent name only when a successful block listing confirms that this block is its sole occupant; shared windows and failed or unrecognized listings leave the window name unchanged. Set `AGMSG_PANE_RENAME=0` to disable this best-effort rename.
 
 After a successful cmux split spawn, agmsg makes a best-effort attempt to equalize the workspace's pane sizes when `CMUX_WORKSPACE_ID` is available. Set `AGMSG_CMUX_EQUALIZE=0` to disable this; unsupported or failed equalization only prints a warning.
 
@@ -143,7 +143,7 @@ Where `actas` switches *this* session to a different role, `spawn` brings up a *
 /agmsg spawn codex reviewer --boot-prompt "review the diff on this branch"  # joins AND starts the task
 ```
 
-`spawn <type> <name>` pre-joins `<name>`, then launches the target CLI with the actas slash command (`/<your-command> actas <name>`, matching your install command name) as its initial prompt. It opens a native pane in **tmux**, **cmux**, **WezTerm/Kaku**, **herdr**, or **Rex** when available; otherwise it opens a new **OS terminal** window. In tmux and Rex, `--window` opens a new window, and `--split h|v` controls the split direction (Rex: `h` → `right`, `v` → `below`).
+`spawn <type> <name>` pre-joins `<name>`, then launches the target CLI with the actas slash command (`/<your-command> actas <name>`, matching your install command name) as its initial prompt. It opens a native pane in **tmux**, **cmux**, **WezTerm/Kaku**, **herdr**, or **Rex** when available; otherwise it opens a new **OS terminal** window. In tmux, `--window` opens a new window, and `--split h|v` controls the split direction. Rex defaults to a new tab; use an explicit `--split h|v` to split instead (`h` → `right`, `v` → `below`), with `--window` taking precedence if both are supplied.
 
 After a cmux split, `respawn-pane` is attempted up to 25 times at 0.2-second intervals; final failure closes the created surface. Spawned Codex agents automatically receive `--no-daemon` when their CLI supports it and the delivery mode is known and is not `monitor`.
 
@@ -426,7 +426,7 @@ Auto-detects installed skill directories and cleans up: skill files, slash comma
 | `AGMSG_TEAM_LEADER` | `planner` | Agent name that receives best-effort `[JOIN]` notices for new members; rejoining or a missing leader sends no notice. |
 | `AGMSG_ANNOUNCE_JOIN` | `1` | Set to `0` to disable join announcement notices. |
 | `AGMSG_PANE_PUSH` | `1` | Set to `0` to disable send-time pane injection while keeping normal SQLite messaging. |
-| `AGMSG_PANE_RENAME` | `1` | Set to `0` to disable best-effort workspace/window and tab/pane/block renaming on cmux, herdr, and Rex registration. |
+| `AGMSG_PANE_RENAME` | `1` | Set to `0` to disable best-effort registration labels on cmux, herdr, and Rex. |
 | `AGMSG_REX_BIN` | (unset) | Rex CLI executable path; overrides lookup on `PATH` and the macOS app bundle fallback. |
 | `AGMSG_PANE_TEST_TIMEOUT` | `15` | Default wait in seconds for `pane.sh test`; overridden by `--timeout`. |
 | `AGMSG_PANE_COMMIT_DELAY` | `0.4` | Delay, in seconds, between injected text and the two Enter key sends used to commit the prompt. |

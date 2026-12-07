@@ -1317,8 +1317,9 @@ case "$1/${2:-}" in
     default="{\"block_ids\":[\"$block_id\"],\"window_id\":\"window:1\"}"
     printf '%s\n' "${FAKE_REX_RESPONSE-$default}"
     ;;
-  block/inspect) printf '{"block":{"window_id":"window:1"}}\n' ;;
-  block/rename|window/rename) ;;
+  block/inspect) printf '{"session_id":"session:1","block":{"window_id":"window:1"}}\n' ;;
+  block/ls) printf '{"blocks":[{"block_id":"block:child-%s","window_id":"window:1"}]}\n' "$(cat "$TEST_SKILL_DIR/run/fake-rex-next")" ;;
+  block/rename|window/rename|session/rename) ;;
   *) exit 1 ;;
 esac
 STUB
@@ -1329,7 +1330,7 @@ STUB
   _setup_fake_rex
   export PROJ="$TEST_SKILL_DIR/project with spaces"
   mkdir -p "$PROJ"
-  run env AGMSG_PANE_SELF=block:parent bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  run env AGMSG_PANE_SELF=block:parent bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --split h
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -Fq "in rex (pane)"
   grep -Fq -- "split -b block:parent --split=right -c $PROJ --label alice --focus=false --json -- env -u AGMSG_PANE_SELF" "$REX_CALL_LOG"
@@ -1362,16 +1363,28 @@ STUB
   [ ! -e "$CAPTURE" ]
 }
 
-@test "spawn: rex window new targets the parent's session and records its child block" {
+@test "spawn: rex defaults to a role-labelled window in the parent's session" {
   _setup_fake_rex
-  run bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --window
+  run env AGMSG_TERMINAL="$STUB_BIN/record.sh {cmd}" bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
   [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -Fq 'in rex (window)'
   grep -Fq -- "window new alice -s block:parent -c $PROJ --focus=false --json -- env -u AGMSG_PANE_SELF" "$REX_CALL_LOG"
   [ "$(_spawn_recorded_id)" = rex:block:child-1 ]
   refute grep -q '^split ' "$REX_CALL_LOG"
+  [ ! -e "$CAPTURE" ]
 }
 
-@test "spawn: rex window failure warns and falls back to the requested split direction" {
+@test "spawn: rex default window failure warns and falls back to a right split" {
+  _setup_fake_rex
+  run env FAKE_REX_WINDOW_EXIT=2 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -Fq 'falling back to split'
+  grep -q '^window new alice ' "$REX_CALL_LOG"
+  grep -Fq 'split -b block:parent --split=right' "$REX_CALL_LOG"
+  [ "$(_spawn_recorded_id)" = rex:block:child-1 ]
+}
+
+@test "spawn: rex window takes precedence over split and failure uses the requested split direction" {
   _setup_fake_rex
   run env FAKE_REX_WINDOW_EXIT=2 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --window --split v
   [ "$status" -eq 0 ]
@@ -1387,7 +1400,7 @@ STUB
   for mode in split window; do
     for body in 'not json {{{' '{}' '{"block_ids":[]}' '{"block_ids":[""]}' '{"block_ids":[42]}' '{"block_ids":[null]}'; do
       local -a args=()
-      [ "$mode" != window ] || args=(--window)
+      [ "$mode" != split ] || args=(--split h)
       run env FAKE_REX_RESPONSE="$body" bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait ${args[@]+"${args[@]}"}
       [ "$status" -ne 0 ]
       printf '%s\n' "$output" | grep -Fq 'could not read block_ids[0]'
@@ -1399,7 +1412,7 @@ STUB
 
 @test "spawn: rex split failure does not write placement or registry" {
   _setup_fake_rex
-  run env FAKE_REX_SPLIT_EXIT=4 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait
+  run env FAKE_REX_SPLIT_EXIT=4 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --split h
   [ "$status" -ne 0 ]
   printf '%s\n' "$output" | grep -Fq 'rex split failed'
   [ ! -e "$TEST_SKILL_DIR/run/spawn.myteam__alice" ]
@@ -1418,6 +1431,7 @@ STUB
   run bash "$SCRIPTS/pane.sh" lookup myteam bob
   [ "$status" -eq 0 ]
   [ "$output" = $'rex\tblock:child-2\t'"$PROJ"$'\tcodex\t' ]
+  [ "$(grep -c '^window new ' "$REX_CALL_LOG")" = 2 ]
 }
 
 @test "spawn: tmux and herdr retain priority over rex" {

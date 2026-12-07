@@ -59,7 +59,13 @@ printf '%s\n' "$*" >> "$TEST_SKILL_DIR/rex-calls"
 [ "${FAKE_REX_EXIT:-0}" = 0 ] || exit "$FAKE_REX_EXIT"
 if [ "$1" = block ] && [ "$2" = inspect ]; then
   [ "$3" != block:missing ] || exit 3
-  printf '{"block":{"window_id":"%s"}}\n' "${FAKE_REX_WINDOW-window:1}"
+  default="{\"session_id\":\"${FAKE_REX_SESSION-session:1}\",\"block\":{\"window_id\":\"${FAKE_REX_WINDOW-window:1}\"}}"
+  printf '%s\n' "${FAKE_REX_INSPECT_RESPONSE-$default}"
+fi
+if [ "$1" = block ] && [ "$2" = ls ]; then
+  [ "${FAKE_REX_LIST_EXIT:-0}" = 0 ] || exit "$FAKE_REX_LIST_EXIT"
+  default='{"blocks":[{"block_id":"block:1","window_id":"window:1"}]}'
+  printf '%s\n' "${FAKE_REX_BLOCKS_RESPONSE-$default}"
 fi
 if [ "$1" = send ]; then
   [ "$#" = 5 ] && [ "$4" = -- ] || exit 8
@@ -162,17 +168,55 @@ EOF
   [ "$status" -eq 4 ]
 }
 
-@test "pane: rex registration labels the target block and its window and round-trips" {
+@test "pane: rex labels the sole block and window after the role and session after the team" {
   _install_fake_rex
   run env REX_BLOCK=block:1 bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
   [ "$status" -eq 0 ]
-  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json\nwindow rename window:1 -- opus48' ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json\nsession rename session:1 -- opus48\nblock ls -s session:1 -w window:1 --json\nwindow rename window:1 -s session:1 -- executor' ]
   run bash "$SCRIPTS/pane.sh" lookup opus48 executor
   [ "$status" -eq 0 ]
   [ "$output" = $'rex\tblock:1\t/tmp/x\tcodex\t' ]
 
   rm "$TEST_SKILL_DIR/rex-calls"
   run env REX_BLOCK=block:1 FAKE_REX_WINDOW= bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json\nsession rename session:1 -- opus48' ]
+}
+
+@test "pane: rex leaves a shared window label unchanged and still names the session" {
+  _install_fake_rex
+  run env REX_BLOCK=block:1 FAKE_REX_BLOCKS_RESPONSE='{"blocks":[{"block_id":"block:1","window_id":"window:1"},{"block_id":"block:other","window_id":"window:1"}]}' \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  grep -Fxq 'block rename block:1 -- executor' "$TEST_SKILL_DIR/rex-calls"
+  grep -Fxq 'session rename session:1 -- opus48' "$TEST_SKILL_DIR/rex-calls"
+  refute grep -q '^window rename ' "$TEST_SKILL_DIR/rex-calls"
+}
+
+@test "pane: rex skips window naming on failed malformed missing or mismatched block lists" {
+  _install_fake_rex
+  local body
+  for body in 'not json {{{' '{}' '{"blocks":null}' '{"blocks":[]}' '{"blocks":{}}' \
+              '{"blocks":[{"block_id":"block:other","window_id":"window:1"}]}' \
+              '{"blocks":[{"block_id":"block:1","window_id":"window:other"}]}' \
+              '{"blocks":[{"block_id":"block:1","window_id":"window:1"},null]}'; do
+    rm -f "$TEST_SKILL_DIR/rex-calls"
+    run env REX_BLOCK=block:1 FAKE_REX_BLOCKS_RESPONSE="$body" bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+    [ "$status" -eq 0 ]
+    grep -Fxq 'session rename session:1 -- opus48' "$TEST_SKILL_DIR/rex-calls"
+    refute grep -q '^window rename ' "$TEST_SKILL_DIR/rex-calls"
+  done
+  rm "$TEST_SKILL_DIR/rex-calls"
+  run env REX_BLOCK=block:1 FAKE_REX_LIST_EXIT=4 bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  refute grep -q '^window rename ' "$TEST_SKILL_DIR/rex-calls"
+  rm "$TEST_SKILL_DIR/rex-calls"
+  run env REX_BLOCK=block:1 FAKE_REX_SESSION= bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json' ]
+  rm "$TEST_SKILL_DIR/rex-calls"
+  run env REX_BLOCK=block:1 FAKE_REX_INSPECT_RESPONSE='{"session_id":42,"block":{"window_id":"window:1"}}' \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
   [ "$status" -eq 0 ]
   [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json' ]
 }

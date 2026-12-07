@@ -75,7 +75,7 @@ Do NOT manually edit config files. Always use join.sh. If the name was recently 
 
 Turn-mode pane-push: after `send.sh` stores a message, if the recipient has a registered tmux/cmux/wezterm/herdr/rex pane, agmsg-cmux-bridge injects an inbox-check prompt into that pane. If another role in the team shares the same backend/address, `send.sh` prints a collision `WARNING` and continues the best-effort push. Set `AGMSG_PANE_PUSH=0` to disable this path. Set `AGMSG_PANE_COMMIT_DELAY` to tune the Enter delay used for pane injection.
 
-Rex is detected from `REX_BLOCK` when its CLI is available. Binary resolution is `AGMSG_REX_BIN` override, then `PATH`, then `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`. Always pass `--autostart=false` so a missing server is not started. Spawn uses `rex split` (`--split h` = `right`, `v` = `below`); `--window` uses `rex window new`, falling back to a split on command failure. Despawn and watcher self-close use `rex block close`. Registration names the block after the agent and, when its window ID is available, the window after the team (`AGMSG_PANE_RENAME=0` disables renaming). Liveness means block existence, not process liveness; equalization is unsupported. Verified with fake CLI tests against the Rex 1.0.1 CLI contract; live Rex spawn/close is unverified.
+Rex is detected from `REX_BLOCK` when its CLI is available. Binary resolution is `AGMSG_REX_BIN` override, then `PATH`, then `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`. Always pass `--autostart=false` so a missing server is not started. Spawn defaults to `rex window new`, opening a new tab labelled with the role. Explicit `--split h|v` selects `rex split` (`h` = `right`, `v` = `below`); explicit `--window` takes precedence if both are given. Failed window creation falls back to a split. Despawn and watcher self-close use `rex block close`. Registration names the session after the team and the block after the role. The window (UI tab) is named after the role only when a successful block listing confirms that it contains just this block. Shared windows and failed or unrecognized listings keep their names; `AGMSG_PANE_RENAME=0` disables all renaming. Liveness means block existence, not process liveness; equalization is unsupported. Verified with fake CLI tests against the Rex 1.0.1 CLI contract; live Rex spawn/close is unverified.
 
 Pane commands:
 
@@ -174,8 +174,8 @@ The optional `owner` is the session token stored in the pane registry. A differe
 # errors out.
 #   --project <path>     project to launch in (default: $PWD)
 #   --team <team>        team to join into (default: auto-resolved from project)
-#   --window             new tmux/Rex window or herdr tab; Rex failure falls back to split
-#   --split h|v          split direction (default h; Rex h=right, v=below)
+#   --window             new tmux/Rex window or herdr tab; Rex defaults to this and falls back to split on failure
+#   --split h|v          split direction (default h; Rex opts into right/below splits unless --window is also given)
 #   --terminal <tmpl>    terminal command template ({cmd} = path to the boot
 #                        script) for the non-tmux path; overrides $AGMSG_TERMINAL
 #                        / config spawn.terminal. macOS default uses `open -a`

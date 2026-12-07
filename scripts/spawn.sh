@@ -138,6 +138,7 @@ PROMPT=""            # --boot-prompt: optional initial task appended to the acta
 TEAM=""
 TMUX_TARGET="pane"   # pane | window
 SPLIT="h"            # h | v
+SPLIT_EXPLICIT=0
 TERMINAL_TMPL=""     # --terminal override (resolved below if empty)
 WAIT_READY=1         # block until the spawned agent's watcher attaches
 READY_TIMEOUT=90     # seconds to wait for readiness before giving up
@@ -154,7 +155,7 @@ while [ $# -gt 0 ]; do
     --project) PROJECT="${2:?--project needs a path}"; shift 2 ;;
     --team)    TEAM="${2:?--team needs a name}"; shift 2 ;;
     --window)  TMUX_TARGET="window"; shift ;;
-    --split)   SPLIT="${2:?--split needs h|v}"; shift 2 ;;
+    --split)   SPLIT="${2:?--split needs h|v}"; SPLIT_EXPLICIT=1; shift 2 ;;
     --terminal) TERMINAL_TMPL="${2:?--terminal needs a template}"; shift 2 ;;
     --no-wait) WAIT_READY=0; shift ;;
     --ready-timeout) READY_TIMEOUT="${2:?--ready-timeout needs seconds}"; shift 2 ;;
@@ -842,14 +843,16 @@ launch_in_rex() {
   from="$(agmsg_pane_self rex 2>/dev/null)" || die "rex backend detected but no current block could be identified"
   # Rex supplies the child's REX_BLOCK; inherited routing hints must not select the parent on a later spawn.
   local -a rex_boot=(env -u AGMSG_PANE_SELF -u TMUX -u TMUX_PANE -u HERDR_ENV -u HERDR_PANE_ID AGMSG_PANE_BACKEND=rex "$BOOT")
+  if [ "$TMUX_TARGET" = "window" ] || [ "$SPLIT_EXPLICIT" = 0 ]; then
+    TMUX_TARGET="window"
+  fi
   if [ "$TMUX_TARGET" = "window" ]; then
     if ! resp="$("$rex_bin" --autostart=false window new "$NAME" -s "$from" -c "$PROJECT" --focus=false --json -- "${rex_boot[@]}" 2>&1)"; then
       echo "spawn: rex window new failed; falling back to split: $resp" >&2
       TMUX_TARGET="pane"
-      launch_in_rex
-      return $?
     fi
-  else
+  fi
+  if [ "$TMUX_TARGET" = "pane" ]; then
     direction="right"; [ "$SPLIT" = "v" ] && direction="below"
     resp="$("$rex_bin" --autostart=false split -b "$from" --split="$direction" -c "$PROJECT" --label "$NAME" --focus=false --json -- "${rex_boot[@]}" 2>&1)" \
       || die "rex split failed: $resp"
