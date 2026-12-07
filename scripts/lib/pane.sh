@@ -31,12 +31,20 @@ agmsg_pane_sql_quote() {
   printf '%s' "$1" | sed "s/'/''/g"
 }
 
+agmsg_pane_param_quote() {
+  # SQLite dot-commands require a single line; JSON only allows escaped newlines.
+  # Double-quote the SQL literal for the dot-command parser, escaping its syntax.
+  printf '"\047'
+  agmsg_pane_sql_quote "$1" | tr -d '\n\r' | sed 's/\\/\\\\/g; s/"/\\"/g'
+  printf '\047"'
+}
+
 agmsg_pane_json_extract() {
   local json="$1"
   local path="$2"
   command -v sqlite3 >/dev/null 2>&1 || return 1
   sqlite3 :memory: \
-    ".param set :json '$(agmsg_pane_sql_quote "$json")'" \
+    ".param set :json $(agmsg_pane_param_quote "$json")" \
     "SELECT COALESCE(json_extract(:json, '$path'), '');" | tr -d '\r'
 }
 
@@ -282,8 +290,8 @@ agmsg_pane_alive() {
       local panes found
       if panes="$(agmsg_pane_wezterm "$socket" cli list --format json 2>/dev/null)"; then
         found="$(sqlite3 :memory: \
-          ".param set :json '$(agmsg_pane_sql_quote "$panes")'" \
-          ".param set :addr '$(agmsg_pane_sql_quote "$addr")'" \
+          ".param set :json $(agmsg_pane_param_quote "$panes")" \
+          ".param set :addr $(agmsg_pane_param_quote "$addr")" \
           "SELECT EXISTS(
              SELECT 1
              FROM json_each(:json)
@@ -387,7 +395,7 @@ agmsg_pane_registry_write() {
         esac
         ;;
       rex)
-        local rex_bin block_json window session project_name
+        local rex_bin block_json window session
         if rex_bin="$(agmsg_pane_rex_bin)"; then
           "$rex_bin" --autostart=false block rename "$addr" -- "$name" >/dev/null 2>&1 || true
           block_json="$("$rex_bin" --autostart=false block inspect "$addr" --json 2>/dev/null)" || block_json=''
@@ -395,15 +403,8 @@ agmsg_pane_registry_write() {
           session="$(agmsg_pane_json_extract "$block_json" '$.session_id' 2>/dev/null || true)"
           case "$session" in session:*) ;; *) session='' ;; esac
           case "$window" in window:*) ;; *) window='' ;; esac
-          if [ -n "$session" ]; then
-            "$rex_bin" --autostart=false session rename "$session" -- "$team" >/dev/null 2>&1 || true
-          fi
-          if [ -n "$session" ] && [ -n "$window" ] && [ -n "$project" ]; then
-            # Treat '/' as an unnamed project.
-            project_name="$(basename -- "${project%/}" 2>/dev/null || true)"
-            if [ -n "$project_name" ]; then
-              "$rex_bin" --autostart=false window rename "$window" -s "$session" -- "$project_name" >/dev/null 2>&1 || true
-            fi
+          if [ -n "$session" ] && [ -n "$window" ]; then
+            "$rex_bin" --autostart=false window rename "$window" -s "$session" -- "$team" >/dev/null 2>&1 || true
           fi
         fi
         ;;

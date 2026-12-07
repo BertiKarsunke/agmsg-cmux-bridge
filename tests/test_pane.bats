@@ -62,6 +62,11 @@ if [ "$1" = block ] && [ "$2" = inspect ]; then
   default="{\"session_id\":\"${FAKE_REX_SESSION-session:1}\",\"block\":{\"window_id\":\"${FAKE_REX_WINDOW-window:1}\"}}"
   printf '%s\n' "${FAKE_REX_INSPECT_RESPONSE-$default}"
 fi
+if [ "$1" = block ] && [ "$2" = ls ]; then
+  [ "${FAKE_REX_LIST_EXIT:-0}" = 0 ] || exit "$FAKE_REX_LIST_EXIT"
+  default='{"blocks":[{"block_id":"block:1","window_id":"window:1"}]}'
+  printf '%s\n' "${FAKE_REX_BLOCKS_RESPONSE-$default}"
+fi
 if [ "$1" = send ]; then
   [ "$#" = 5 ] && [ "$4" = -- ] || exit 8
 fi
@@ -163,11 +168,21 @@ EOF
   [ "$status" -eq 4 ]
 }
 
-@test "pane: rex labels the block after the role window after project and session after team" {
+@test "pane: json extraction handles multiline CRLF JSON and preserves escaped newlines" {
+  run bash -c '
+    source "$1/lib/pane.sh"
+    agmsg_pane_json_extract "$2" "\$.session_id"
+    agmsg_pane_json_extract "$2" "\$.label"
+  ' _ "$SCRIPTS" $'{\r\n  "session_id": "session:1",\r\n  "label": "first\\nsecond",\r\n  "description": "it\047s a \\"quoted\\" path C:\\\\tmp"\r\n}'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'session:1\nfirst\nsecond' ]
+}
+
+@test "pane: rex labels the block after the role and window after the team without renaming the session" {
   _install_fake_rex
   run env REX_BLOCK=block:1 bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
   [ "$status" -eq 0 ]
-  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json\nsession rename session:1 -- opus48\nwindow rename window:1 -s session:1 -- x' ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json\nwindow rename window:1 -s session:1 -- opus48' ]
   run bash "$SCRIPTS/pane.sh" lookup opus48 executor
   [ "$status" -eq 0 ]
   [ "$output" = $'rex\tblock:1\t/tmp/x\tcodex\t' ]
@@ -175,28 +190,31 @@ EOF
   rm "$TEST_SKILL_DIR/rex-calls"
   run env REX_BLOCK=block:1 FAKE_REX_WINDOW= bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
   [ "$status" -eq 0 ]
-  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json\nsession rename session:1 -- opus48' ]
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json' ]
 }
 
-@test "pane: rex roles sharing a window both name it after the project basename" {
+@test "pane: rex labels shared windows after the team without listing their blocks" {
   _install_fake_rex
-  run env REX_BLOCK=block:1 bash "$SCRIPTS/pane.sh" register opus48 executor codex '/tmp/My Project///'
+  run env REX_BLOCK=block:1 FAKE_REX_BLOCKS_RESPONSE='{"blocks":[{"block_id":"block:1","window_id":"window:1"},{"block_id":"block:other","window_id":"window:1"}]}' \
+    bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
   [ "$status" -eq 0 ]
-  run env REX_BLOCK=block:2 bash "$SCRIPTS/pane.sh" register opus48 scout codex '/tmp/My Project///'
-  [ "$status" -eq 0 ]
-  grep -Fxq 'block rename block:1 -- executor' "$TEST_SKILL_DIR/rex-calls"
-  grep -Fxq 'block rename block:2 -- scout' "$TEST_SKILL_DIR/rex-calls"
-  grep -Fxq 'session rename session:1 -- opus48' "$TEST_SKILL_DIR/rex-calls"
-  [ "$(grep -Fxc 'window rename window:1 -s session:1 -- My Project' "$TEST_SKILL_DIR/rex-calls")" = 2 ]
-  refute grep -q '^block ls ' "$TEST_SKILL_DIR/rex-calls"
+  [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json\nwindow rename window:1 -s session:1 -- opus48' ]
 }
 
-@test "pane: rex skips window naming for an empty project basename or unusable session IDs" {
+@test "pane: rex skips window naming on malformed missing or invalid session and window IDs" {
   _install_fake_rex
-  run env REX_BLOCK=block:1 bash "$SCRIPTS/pane.sh" register opus48 executor codex /
-  [ "$status" -eq 0 ]
-  grep -Fxq 'session rename session:1 -- opus48' "$TEST_SKILL_DIR/rex-calls"
-  refute grep -q '^window rename ' "$TEST_SKILL_DIR/rex-calls"
+  local body
+  for body in 'not json {{{' '{}' '{"session_id":"session:1"}' \
+              '{"block":{"window_id":"window:1"}}' \
+              '{"session_id":42,"block":{"window_id":"window:1"}}' \
+              '{"session_id":"wrong:1","block":{"window_id":"window:1"}}' \
+              '{"session_id":"session:1","block":{"window_id":42}}' \
+              '{"session_id":"session:1","block":{"window_id":"wrong:1"}}'; do
+    rm -f "$TEST_SKILL_DIR/rex-calls"
+    run env REX_BLOCK=block:1 FAKE_REX_INSPECT_RESPONSE="$body" bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
+    [ "$status" -eq 0 ]
+    [ "$(cat "$TEST_SKILL_DIR/rex-calls")" = $'block rename block:1 -- executor\nblock inspect block:1 --json' ]
+  done
   rm "$TEST_SKILL_DIR/rex-calls"
   run env REX_BLOCK=block:1 FAKE_REX_SESSION= bash "$SCRIPTS/pane.sh" register opus48 executor codex /tmp/x
   [ "$status" -eq 0 ]

@@ -1371,12 +1371,12 @@ STUB
   [ ! -e "$CAPTURE" ]
 }
 
-@test "spawn: rex explicit window opens a role-labelled tab in the parent's session" {
+@test "spawn: rex explicit window opens a team-labelled tab in the parent's session" {
   _setup_fake_rex
   run env AGMSG_TERMINAL="$STUB_BIN/record.sh {cmd}" bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --window
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -Fq 'in rex (window)'
-  grep -Fq -- "window new alice -s block:parent -c $PROJ --focus=false --json -- env -u AGMSG_PANE_SELF" "$REX_CALL_LOG"
+  grep -Fq -- "window new myteam -s block:parent -c $PROJ --focus=false --json -- env -u AGMSG_PANE_SELF" "$REX_CALL_LOG"
   [ "$(_spawn_recorded_id)" = rex:block:child-1 ]
   refute grep -q '^split ' "$REX_CALL_LOG"
   [ ! -e "$CAPTURE" ]
@@ -1387,7 +1387,7 @@ STUB
   run env FAKE_REX_WINDOW_EXIT=2 bash "$SCRIPTS/spawn.sh" codex alice --project "$PROJ" --team myteam --no-wait --window
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -Fq 'falling back to split'
-  grep -q '^window new alice ' "$REX_CALL_LOG"
+  grep -q '^window new myteam ' "$REX_CALL_LOG"
   grep -Fq 'split -b block:parent --split=right' "$REX_CALL_LOG"
   [ "$(_spawn_recorded_id)" = rex:block:child-1 ]
 }
