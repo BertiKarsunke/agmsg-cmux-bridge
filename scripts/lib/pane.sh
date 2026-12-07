@@ -387,7 +387,7 @@ agmsg_pane_registry_write() {
         esac
         ;;
       rex)
-        local rex_bin block_json window session blocks_json single_block
+        local rex_bin block_json window session project_name
         if rex_bin="$(agmsg_pane_rex_bin)"; then
           "$rex_bin" --autostart=false block rename "$addr" -- "$name" >/dev/null 2>&1 || true
           block_json="$("$rex_bin" --autostart=false block inspect "$addr" --json 2>/dev/null)" || block_json=''
@@ -398,19 +398,11 @@ agmsg_pane_registry_write() {
           if [ -n "$session" ]; then
             "$rex_bin" --autostart=false session rename "$session" -- "$team" >/dev/null 2>&1 || true
           fi
-          if [ -n "$session" ] && [ -n "$window" ]; then
-            blocks_json="$("$rex_bin" --autostart=false block ls -s "$session" -w "$window" --json 2>/dev/null)" || blocks_json=''
-            single_block="$(sqlite3 :memory: \
-              ".param set :json '$(agmsg_pane_sql_quote "$blocks_json")'" \
-              ".param set :addr '$(agmsg_pane_sql_quote "$addr")'" \
-              ".param set :window '$(agmsg_pane_sql_quote "$window")'" \
-              "SELECT CASE WHEN json_type(:json, '$.blocks') = 'array'
-                 AND json_array_length(:json, '$.blocks') = 1
-                 AND json_extract(:json, '$.blocks[0].block_id') = :addr
-                 AND json_extract(:json, '$.blocks[0].window_id') = :window
-                 THEN 1 ELSE 0 END;" 2>/dev/null | tr -d '\r' || true)"
-            if [ "$single_block" = 1 ]; then
-              "$rex_bin" --autostart=false window rename "$window" -s "$session" -- "$name" >/dev/null 2>&1 || true
+          if [ -n "$session" ] && [ -n "$window" ] && [ -n "$project" ]; then
+            # Treat '/' as an unnamed project.
+            project_name="$(basename -- "${project%/}" 2>/dev/null || true)"
+            if [ -n "$project_name" ]; then
+              "$rex_bin" --autostart=false window rename "$window" -s "$session" -- "$project_name" >/dev/null 2>&1 || true
             fi
           fi
         fi

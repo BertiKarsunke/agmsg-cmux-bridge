@@ -74,7 +74,7 @@ agmsgは薄いトランスポートだ。各エージェントは（配信モー
 
 Pane-pushはtmux、cmux、WezTerm/Kaku、herdr、Rexに対応する。herdrは`$HERDR_ENV=1`と`$HERDR_PANE_ID`で検出され、spawn、nudge、despawn、doctorをサポートし、herdr 0.7.0で検証済みだ。
 
-RexはCLIが利用可能な場合に`$REX_BLOCK`で検出する。実行ファイルは`AGMSG_REX_BIN`で上書きでき、未指定なら`PATH`、`/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`の順で探す。すべての呼び出しに`--autostart=false`を付けるため、Rexサーバーは自動起動しない。spawnは既定で`rex split`による分割を使い、`--split h`は`right`、`v`は`below`に対応する。`--window`を明示した場合だけ`rex window new`でロール名をラベルにした新しいタブを開く。両方を指定した場合は新しいタブを優先し、window作成コマンドが失敗した場合は指定方向（既定は`right`）の分割に切り替える。despawnとwatcherの自己終了には`rex block close`を使う。登録時にはblockをロール名に、sessionをチーム名に変更する。window（UIのタブ）はblock一覧の取得に成功し、自分のblockが唯一のblockだと確認できた場合だけロール名に変更する。共有windowや取得・判定に失敗した場合はタブ名を維持する。`AGMSG_PANE_RENAME=0`ですべての名前変更を無効にできる。生存確認はプロセスの稼働ではなくblockの存在に基づき、Rexの分割サイズ均等化（equalize）は未対応だ。Rex 1.0.1のCLI仕様に基づくfake CLIテストで検証しており、実際のRexでのspawn・closeは未検証だ。
+RexはCLIが利用可能な場合に`$REX_BLOCK`で検出する。実行ファイルは`AGMSG_REX_BIN`で上書きでき、未指定なら`PATH`、`/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex`の順で探す。すべての呼び出しに`--autostart=false`を付けるため、Rexサーバーは自動起動しない。spawnは既定で`rex split`による分割を使い、`--split h`は`right`、`v`は`below`に対応する。`--window`を明示した場合だけ`rex window new`で新しいタブを開く。両方を指定した場合は新しいタブを優先し、window作成コマンドが失敗した場合は指定方向（既定は`right`）の分割に切り替える。despawnとwatcherの自己終了には`rex block close`を使う。登録時にはblockをロール名に、sessionをチーム名に変更する。window（UIのタブ）はプロジェクトパスの末尾のディレクトリ名に変更し、複数のロールが共有するwindowにも同じ規則を適用する。session/window IDやプロジェクト名を取得できない場合はタブ名の変更を省略する。`AGMSG_PANE_RENAME=0`ですべての名前変更を無効にできる。生存確認はプロセスの稼働ではなくblockの存在に基づき、Rexの分割サイズ均等化（equalize）は未対応だ。Rex 1.0.1のCLI仕様に基づくfake CLIテストで検証しており、実際のRexでのspawn・closeは未検証だ。
 
 ## インストール
 
