@@ -435,6 +435,14 @@ seed_resumable() {
   [[ "$output" == *"codex --no-daemon"* ]]
 }
 
+@test "spawn: codex actas prompt carries --team" {
+  bash "$SCRIPTS/join.sh" cxteam existing codex "$PROJ"
+  run bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --no-wait
+  [ "$status" -eq 0 ]
+  boot="$(cat "$CAPTURE")"; run cat "$boot"
+  [[ "$output" == *'actas\ bob\ --team\ cxteam'* ]]  # boot script %q-escapes the prompt
+}
+
 @test "spawn: codex omits --no-daemon when unsupported" {
   bash "$SCRIPTS/join.sh" cxteam existing codex "$PROJ"
   run bash "$SCRIPTS/spawn.sh" codex bob --project "$PROJ" --no-wait

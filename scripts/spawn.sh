@@ -406,9 +406,11 @@ AGMSG_RESOLVE_PROJECT=0 AGMSG_JOIN_REGISTER_PANE=0 "$SCRIPT_DIR/join.sh" "$TEAM"
 # identity AND acts on the task in the same first turn -- the only way to hand a
 # one-shot goal to a codex peer, which has no Monitor.
 ACTAS_PROMPT="$(agmsg_actas_prompt "$AGENT_TYPE" "$NAME")"
-if [ "$AGENT_TYPE" = claude-code ]; then
-  ACTAS_PROMPT="$ACTAS_PROMPT --team $TEAM"
-fi
+# Both templates parse --team; it scopes the child to $TEAM and shows the team
+# in `ps` (same role name in two teams is otherwise indistinguishable there).
+case "$AGENT_TYPE" in
+  claude-code|codex) ACTAS_PROMPT="$ACTAS_PROMPT --team $TEAM" ;;
+esac
 if [ -n "$PROMPT" ]; then
   ACTAS_PROMPT="${ACTAS_PROMPT}
 ${PROMPT}"
