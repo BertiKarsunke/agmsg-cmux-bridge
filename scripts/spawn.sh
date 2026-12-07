@@ -845,7 +845,7 @@ launch_in_rex() {
   # Rex supplies the child's REX_BLOCK; inherited routing hints must not select the parent on a later spawn.
   local -a rex_boot=(env -u AGMSG_PANE_SELF -u TMUX -u TMUX_PANE -u HERDR_ENV -u HERDR_PANE_ID AGMSG_PANE_BACKEND=rex "$BOOT")
   if [ "$TMUX_TARGET" = "window" ]; then
-    if ! resp="$("$rex_bin" --autostart=false window new "$NAME" -s "$from" -c "$PROJECT" --focus=false --json -- "${rex_boot[@]}" 2>&1)"; then
+    if ! resp="$("$rex_bin" --autostart=false window new "$TEAM" -s "$from" -c "$PROJECT" --focus=false --json -- "${rex_boot[@]}" 2>&1)"; then
       echo "spawn: rex window new failed; falling back to split: $resp" >&2
       TMUX_TARGET="pane"
     fi
