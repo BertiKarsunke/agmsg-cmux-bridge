@@ -139,9 +139,9 @@ If argument starts with "pane" (e.g. "pane", "pane register", "pane status", "pa
    (`status` lists registrations, `doctor` diagnoses backend + liveness, `test` injects a ping into the registered pane, `unregister` removes it.)
 4. Show the output to the user.
 
-If argument starts with "actas" followed by an agent name (e.g. "actas alice"):
+If argument starts with "actas" followed by an agent name (e.g. "actas alice --team myteam"):
 1. Parse the new role name. If none was given (e.g. bare "actas", or the user asks you to suggest one), run `~/.agents/skills/__SKILL_NAME__/scripts/team.sh <team>` for each active TEAM to see the current roster. Look for an existing naming convention and propose 2-3 unused names that extend it; otherwise propose 2-3 short, distinctive names (not a bare tool-type label). Ask the user to pick one or type their own before continuing.
-2. Determine the active team only from the user's explicit team, a `selected_team` already returned in this session, a valid bound `agent=... teams=<team>` result, or a previously remembered active TEAM. A stored registration by itself is not a session team choice. If none is known, run `whoami.sh "$(pwd)" codex`; use its single bound `teams=<team>` or its `selected_team` when present, otherwise ask the user which team to use.
+2. Determine the active team only from an explicit `--team <team>` argument or the user's explicit team, a `selected_team` already returned in this session, a valid bound `agent=... teams=<team>` result, or a previously remembered active TEAM. A stored registration by itself is not a session team choice. If none is known, run `whoami.sh "$(pwd)" codex`; use its single bound `teams=<team>` or its `selected_team` when present, otherwise ask the user which team to use.
 3. Run `~/.agents/skills/__SKILL_NAME__/scripts/identities.sh "$(pwd)" codex` and check for the exact `<active-team><TAB><name>` pair. The same name may exist in multiple teams: ignore pairs in every non-active team. If the exact pair is absent, join only the active team with `~/.agents/skills/__SKILL_NAME__/scripts/join.sh <active-team> <name> codex "$(pwd)"`.
 4. Re-register the current pane for `<name>` in the active team only, so peers can pane-push to the live surface:
    `~/.agents/skills/__SKILL_NAME__/scripts/pane.sh register <team> <name> codex "$(pwd)"`
