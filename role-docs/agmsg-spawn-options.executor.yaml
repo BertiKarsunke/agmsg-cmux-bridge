@@ -1,0 +1,4 @@
+# 승인/sandbox 우회 옵션, 필요 없으면 삭제
+codex:
+  -c: model_reasoning_effort="high"
+  --dangerously-bypass-approvals-and-sandbox: true

@@ -47,6 +47,8 @@ cd agmsg-cmux-bridge
 
 `install.sh`는 skill을 `~/.agents/skills/<cmd>/`에 설치하며, `<cmd>`의 기본값은 `agmsg`입니다. 스크립트에서 확인되는 주요 옵션은 다음과 같습니다.
 
+신규 설치와 `--update`는 `~/.agmsg/config/spawn_options.scout.yaml`, `spawn_options.executor.yaml`을 없을 때만 생성하고 기존 파일은 보존합니다. 기본 내용에는 `--dangerously-bypass-approvals-and-sandbox`가 포함되며, `AGMSG_SPAWN_OPTIONS_FILE`로 역할 파일을 지정해 적용하고 필요 없으면 해당 옵션을 삭제합니다.
+
 ```bash
 ./install.sh --cmd m
 ./install.sh --agent-type gemini

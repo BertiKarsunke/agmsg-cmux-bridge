@@ -975,6 +975,71 @@ EOF
 
 # --- opt-in Codex / Claude role guidance ---
 
+@test "install: creates role spawn options that parse the requested Codex tokens" {
+  run env HOME="$FAKE_HOME" bash "$REPO_ROOT/install.sh" --cmd agmsg
+  [ "$status" -eq 0 ]
+  local install_output="$output" role effort target
+  for role in scout executor; do
+    target="$FAKE_HOME/.agmsg/config/spawn_options.$role.yaml"
+    cmp "$REPO_ROOT/role-docs/agmsg-spawn-options.$role.yaml" "$target"
+    printf '%s\n' "$install_output" | grep -Fq "+ installed $target"
+    case "$role" in scout) effort=medium ;; executor) effort=high ;; esac
+    run env HOME="$FAKE_HOME" AGMSG_SPAWN_OPTIONS_FILE="$target" \
+      bash -c '. "$1"; agmsg_spawn_options_tokens codex' _ "$SK/scripts/lib/spawn-options.sh"
+    [ "$status" -eq 0 ]
+    [ "$output" = $'-c\nmodel_reasoning_effort="'"$effort"$'"\n--dangerously-bypass-approvals-and-sandbox' ]
+  done
+}
+
+@test "install: preserves existing role spawn options byte for byte on fresh and update" {
+  local config_dir="$FAKE_HOME/.agmsg/config" role
+  mkdir -p "$config_dir"
+  for role in scout executor; do
+    printf 'codex:\r\n  --model: custom-%s' "$role" > "$config_dir/spawn_options.$role.yaml"
+    cp "$config_dir/spawn_options.$role.yaml" "$BATS_TEST_TMPDIR/$role.before"
+  done
+  run env HOME="$FAKE_HOME" bash "$REPO_ROOT/install.sh" --cmd agmsg
+  [ "$status" -eq 0 ]
+  for role in scout executor; do
+    cmp "$BATS_TEST_TMPDIR/$role.before" "$config_dir/spawn_options.$role.yaml"
+    printf '%s\n' "$output" | grep -Fq "~ preserved $config_dir/spawn_options.$role.yaml"
+  done
+  run env HOME="$FAKE_HOME" bash "$REPO_ROOT/install.sh" --cmd agmsg --update
+  [ "$status" -eq 0 ]
+  for role in scout executor; do
+    cmp "$BATS_TEST_TMPDIR/$role.before" "$config_dir/spawn_options.$role.yaml"
+    printf '%s\n' "$output" | grep -Fq "~ preserved $config_dir/spawn_options.$role.yaml"
+  done
+}
+
+@test "install update: creates missing role spawn options" {
+  env HOME="$FAKE_HOME" bash "$REPO_ROOT/install.sh" --cmd agmsg
+  local config_dir="$FAKE_HOME/.agmsg/config" role
+  rm "$config_dir/spawn_options.scout.yaml" "$config_dir/spawn_options.executor.yaml"
+  run env HOME="$FAKE_HOME" bash "$REPO_ROOT/install.sh" --cmd agmsg --update
+  [ "$status" -eq 0 ]
+  for role in scout executor; do
+    cmp "$REPO_ROOT/role-docs/agmsg-spawn-options.$role.yaml" "$config_dir/spawn_options.$role.yaml"
+    printf '%s\n' "$output" | grep -Fq "+ installed $config_dir/spawn_options.$role.yaml"
+  done
+}
+
+@test "install: preserves dangling role spawn option symlinks" {
+  local config_dir="$FAKE_HOME/.agmsg/config" role
+  mkdir -p "$config_dir"
+  for role in scout executor; do
+    ln -s "$FAKE_HOME/missing-$role" "$config_dir/spawn_options.$role.yaml"
+  done
+  run env HOME="$FAKE_HOME" bash "$REPO_ROOT/install.sh" --cmd agmsg
+  [ "$status" -eq 0 ]
+  for role in scout executor; do
+    [ -L "$config_dir/spawn_options.$role.yaml" ]
+    [ "$(readlink "$config_dir/spawn_options.$role.yaml")" = "$FAKE_HOME/missing-$role" ]
+    [ ! -e "$FAKE_HOME/missing-$role" ]
+    printf '%s\n' "$output" | grep -Fq "~ preserved $config_dir/spawn_options.$role.yaml"
+  done
+}
+
 @test "install: creates rendered Codex and Claude role guidance on a fresh HOME" {
   HOME="$FAKE_HOME" bash "$REPO_ROOT/install.sh" --cmd agmsg
 

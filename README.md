@@ -59,6 +59,8 @@ cd agmsg-cmux-bridge
 
 `install.sh` installs the skill to `~/.agents/skills/<cmd>/`, where `<cmd>` defaults to `agmsg`.
 
+Fresh installs and `--update` create `~/.agmsg/config/spawn_options.scout.yaml` and `spawn_options.executor.yaml` only when absent, preserving existing files. These defaults include `--dangerously-bypass-approvals-and-sandbox`; select a role file with `AGMSG_SPAWN_OPTIONS_FILE`, and remove that option if you do not need it.
+
 It also installs opt-in team-role guidance for Codex and Claude:
 
 - a managed entry block in `~/.codex/AGENTS.md`, with companion references under `~/.codex/<cmd>/`;

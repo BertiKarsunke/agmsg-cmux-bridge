@@ -205,6 +205,20 @@ is_windows_host() {
   esac
 }
 
+install_role_spawn_options() {
+  local config_dir="$HOME/.agmsg/config" role target
+  for role in scout executor; do
+    target="$config_dir/spawn_options.$role.yaml"
+    if [ -e "$target" ] || [ -L "$target" ]; then
+      echo "  ~ preserved $target"
+    else
+      mkdir -p "$config_dir"
+      cp -n "$SCRIPT_DIR/role-docs/agmsg-spawn-options.$role.yaml" "$target"
+      echo "  + installed $target"
+    fi
+  done
+}
+
 install_windows_helpers() {
   if ! is_windows_host; then
     return 0
@@ -527,6 +541,7 @@ if [ "$UPDATE_ONLY" = true ]; then
   fi
   install_windows_helpers
   agmsg_role_docs_install "$SCRIPT_DIR/role-docs" "$CMD_NAME" "$SKILL_DIR"
+  install_role_spawn_options
   INSTALLED_VERSION="$(agmsg_source_version)"
   printf '%s\n' "$INSTALLED_VERSION" > "$SKILL_DIR/VERSION"
   echo "  + updated scripts, templates, and SKILL.md (version $INSTALLED_VERSION)"
@@ -710,6 +725,7 @@ fi
 # only when absent and updated only when their owned marker is still intact;
 # an unmanaged/conflicting file is preserved and reported instead of adopted.
 agmsg_role_docs_install "$SCRIPT_DIR/role-docs" "$CMD_NAME" "$SKILL_DIR"
+install_role_spawn_options
 
 # Codex sandbox writable_roots are configured by configure_codex_sandbox() at
 # the "Done" step below — the single source of truth for db/, teams/, and run/.
